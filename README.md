@@ -30,6 +30,6 @@ dotnet publish -c Release -f net10.0-windows -r win-x64 -o publish\win-x64
 > [!CAUTION]
 > The non-Windows target currently builds only the console fallback; the WebView2 UI is implemented for Windows.
 
-## Collection
+## Collections
 - [UnrealEngine 5.8 Offline Documentation](https://archive.org/download/epic-games-offline-documentation/UE-Docs-5.8/)
 - [Fortnite Offline Documentation](https://archive.org/download/epic-games-offline-documentation/Fortnite/)
