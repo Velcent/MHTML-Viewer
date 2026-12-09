@@ -24,7 +24,7 @@ A simple MHTML viewer using WebView2.
 
 ```powershell
 dotnet build -c Release
-dotnet publish -c Release -f net10.0-windows -r win-x64 -o publish\win-x64
+dotnet publish -c Release -f net11.0-windows -r win-x64 -o publish\win-x64
 ```
 
 > [!CAUTION]

@@ -30,6 +30,7 @@ internal sealed class WebView : IDisposable {
 	const string EpicAccordionRes = "EpicAccordion.js";
 	const string EpicComparisonSliderRes = "EpicComparisonSlider.js";
 	const string EpicSliderSequenceRes = "EpicSliderSequence.js";
+	const string EpicLearnListRes = "EpicLearnList.js";
 	const string ToggleSidebarRes = "ToggleSideBar.js";
 	const string DocumentResourceHost = "mhtml.local";
 	const string LocalMediaHost = "media.local";
@@ -537,6 +538,26 @@ internal sealed class WebView : IDisposable {
 	async Task InjectEpicSliderSequence() {
 		await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicSliderSequenceRes));
 	}
+	async Task InjectEpicLearnList() {
+		string source = BuildLearnListSource(currentFilePath);
+		// Documents without a sidecar list pay nothing: no script, no fetch.
+		if (string.IsNullOrEmpty(source)) return;
+
+		string sourceJson = JsonSerializer.Serialize(source, AppJsonContext.Default.String);
+		await viewerWeb!.ExecuteScriptAsync($"window.__mhtmlLearnListOptions = {{ source: {sourceJson}, perPage: 20 }};");
+		await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicLearnListRes));
+	}
+
+	// "Learning.mhtml" pairs with "Learning.xml" in the same folder.
+	string BuildLearnListSource(string file) {
+		if (string.IsNullOrWhiteSpace(file)) return string.Empty;
+		if (!TryResolveWorkspacePath(file, out string fullPath)) return string.Empty;
+
+		string sidecar = Path.ChangeExtension(fullPath, ".xml");
+		if (!File.Exists(sidecar)) return string.Empty;
+
+		return ToWorkspacePath(sidecar);
+	}
 
 	/// <summary>
 	/// Toggles sidebar state in both persisted state and live WebView layout.
@@ -799,6 +820,7 @@ internal sealed class WebView : IDisposable {
 			await InjectEpicAccordion();
 			await InjectEpicComparisonSlider();
 			await InjectEpicSliderSequence();
+			await InjectEpicLearnList();
 			if (!string.IsNullOrWhiteSpace(pendingFragment)) {
 				string fragment = pendingFragment;
 				pendingFragment = string.Empty;

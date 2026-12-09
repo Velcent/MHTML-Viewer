@@ -3,11 +3,11 @@
 	<PropertyGroup>
 		<Version>1.2607.07.00</Version>
 		<FileVersion>1.2607.07.00</FileVersion>
-		<InformationalVersion>v1.2607.07.00</InformationalVersion>
+		<InformationalVersion>1.2607.07.00</InformationalVersion>
 		<Description>A simple MHTML viewer using WebView2.</Description>
 
 		<OutputType>Exe</OutputType>
-		<TargetFrameworks>net10.0-windows;net10.0</TargetFrameworks>
+		<TargetFrameworks>net11.0-windows;net11.0</TargetFrameworks>
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -26,13 +26,13 @@
 		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 	</PropertyGroup>
 
-	<PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+	<PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-windows'">
 		<OutputType>WinExe</OutputType>
 		<BuiltInComInteropSupport>true</BuiltInComInteropSupport>
 		<ApplicationIcon>src\Resources\app.ico</ApplicationIcon>
 	</PropertyGroup>
 
-	<ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+	<ItemGroup Condition="'$(TargetFramework)' == 'net11.0-windows'">
 		<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4022.49" />
 		<EmbeddedResource Include="src\Resources\app.ico" />
 		<EmbeddedResource Include="src\Web\TitleBar.html" />
@@ -44,16 +44,17 @@
 		<EmbeddedResource Include="src\Web\Scripts\EpicAccordion.js" />
 		<EmbeddedResource Include="src\Web\Scripts\EpicComparisonSlider.js" />
 		<EmbeddedResource Include="src\Web\Scripts\EpicSliderSequence.js" />
+		<EmbeddedResource Include="src\Web\Scripts\EpicLearnList.js" />
 		<EmbeddedResource Include="src\Web\Scripts\ToggleSideBar.js" />
 		<TrimmerRootAssembly Include="Microsoft.Web.WebView2.Core" />
 	</ItemGroup>
 
-	<ItemGroup Condition="'$(TargetFramework)' != 'net10.0-windows'">
+	<ItemGroup Condition="'$(TargetFramework)' != 'net11.0-windows'">
 		<Compile Remove="src\Windows\WebView.cs" />
 		<Compile Remove="src\Windows\Native.cs" />
 	</ItemGroup>
 
-	<Target Name="RemoveUnusedWebView2WpfReference" BeforeTargets="ResolveAssemblyReferences" Condition="'$(TargetFramework)' == 'net10.0-windows'">
+	<Target Name="RemoveUnusedWebView2WpfReference" BeforeTargets="ResolveAssemblyReferences" Condition="'$(TargetFramework)' == 'net11.0-windows'">
 		<ItemGroup>
 			<Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
 			<Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
