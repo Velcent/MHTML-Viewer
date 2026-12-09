@@ -30,7 +30,9 @@ internal sealed class WebView : IDisposable {
 	const string EpicAccordionRes = "EpicAccordion.js";
 	const string EpicComparisonSliderRes = "EpicComparisonSlider.js";
 	const string EpicSliderSequenceRes = "EpicSliderSequence.js";
+	const string EpicLearnStateRes = "EpicLearnState.js";
 	const string EpicLearnListRes = "EpicLearnList.js";
+const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 	const string EpicFiltersToggleRes = "EpicFiltersToggle.js";
 	const string ToggleSidebarRes = "ToggleSideBar.js";
 	const string DocumentResourceHost = "mhtml.local";
@@ -539,6 +541,13 @@ internal sealed class WebView : IDisposable {
 	async Task InjectEpicSliderSequence() {
 		await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicSliderSequenceRes));
 	}
+	async Task InjectEpicLearnState() {
+		// The sidecar path is the identity of a saved session, so it is resolved before any list script runs.
+		string source = BuildLearnListSource(currentFilePath);
+		string keyJson = JsonSerializer.Serialize(source, AppJsonContext.Default.String);
+		await viewerWeb!.ExecuteScriptAsync($"window.__mhtmlLearnStateOptions = {{ key: {keyJson} }};");
+		await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicLearnStateRes));
+	}
 	async Task InjectEpicLearnList() {
 		string source = BuildLearnListSource(currentFilePath);
 		// Documents without a sidecar list pay nothing: no script, no fetch.
@@ -548,11 +557,6 @@ internal sealed class WebView : IDisposable {
 		await viewerWeb!.ExecuteScriptAsync($"window.__mhtmlLearnListOptions = {{ source: {sourceJson}, perPage: 20 }};");
 		await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicLearnListRes));
 	}
-	async Task InjectEpicFiltersToggle() {
-		// No host data needed; the script exits early on pages without a filter sidebar.
-		await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicFiltersToggleRes));
-	}
-
 	// "Learning.mhtml" pairs with "Learning.xml" in the same folder.
 	string BuildLearnListSource(string file) {
 		if (string.IsNullOrWhiteSpace(file)) return string.Empty;
@@ -562,6 +566,13 @@ internal sealed class WebView : IDisposable {
 		if (!File.Exists(sidecar)) return string.Empty;
 
 		return ToWorkspacePath(sidecar);
+	}
+	async Task InjectEpicLearnFilters() {
+		await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicLearnFiltersRes));
+	}
+	async Task InjectEpicFiltersToggle() {
+		// No host data needed; the script exits early on pages without a filter sidebar.
+		await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicFiltersToggleRes));
 	}
 
 	/// <summary>
@@ -825,7 +836,9 @@ internal sealed class WebView : IDisposable {
 			await InjectEpicAccordion();
 			await InjectEpicComparisonSlider();
 			await InjectEpicSliderSequence();
+			await InjectEpicLearnState();
 			await InjectEpicLearnList();
+			await InjectEpicLearnFilters();
 			await InjectEpicFiltersToggle();
 			if (!string.IsNullOrWhiteSpace(pendingFragment)) {
 				string fragment = pendingFragment;

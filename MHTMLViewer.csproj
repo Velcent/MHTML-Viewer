@@ -1,9 +1,9 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<Version>1.2607.07.00</Version>
-		<FileVersion>1.2607.07.00</FileVersion>
-		<InformationalVersion>1.2607.07.00</InformationalVersion>
+		<Version>1.2612.09.00</Version>
+		<FileVersion>1.2612.09.00</FileVersion>
+		<InformationalVersion>1.2612.09.00</InformationalVersion>
 		<Description>A simple MHTML viewer using WebView2.</Description>
 
 		<OutputType>Exe</OutputType>
@@ -44,7 +44,9 @@
 		<EmbeddedResource Include="src\Web\Scripts\EpicAccordion.js" />
 		<EmbeddedResource Include="src\Web\Scripts\EpicComparisonSlider.js" />
 		<EmbeddedResource Include="src\Web\Scripts\EpicSliderSequence.js" />
+		<EmbeddedResource Include="src\Web\Scripts\EpicLearnState.js" />
 		<EmbeddedResource Include="src\Web\Scripts\EpicLearnList.js" />
+		<EmbeddedResource Include="src\Web\Scripts\EpicLearnFilters.js" />
 		<EmbeddedResource Include="src\Web\Scripts\EpicFiltersToggle.js" />
 		<EmbeddedResource Include="src\Web\Scripts\ToggleSideBar.js" />
 		<TrimmerRootAssembly Include="Microsoft.Web.WebView2.Core" />
