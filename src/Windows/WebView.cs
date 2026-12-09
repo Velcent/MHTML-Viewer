@@ -31,6 +31,7 @@ internal sealed class WebView : IDisposable {
 	const string EpicComparisonSliderRes = "EpicComparisonSlider.js";
 	const string EpicSliderSequenceRes = "EpicSliderSequence.js";
 	const string EpicLearnListRes = "EpicLearnList.js";
+	const string EpicFiltersToggleRes = "EpicFiltersToggle.js";
 	const string ToggleSidebarRes = "ToggleSideBar.js";
 	const string DocumentResourceHost = "mhtml.local";
 	const string LocalMediaHost = "media.local";
@@ -547,6 +548,10 @@ internal sealed class WebView : IDisposable {
 		await viewerWeb!.ExecuteScriptAsync($"window.__mhtmlLearnListOptions = {{ source: {sourceJson}, perPage: 20 }};");
 		await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicLearnListRes));
 	}
+	async Task InjectEpicFiltersToggle() {
+		// No host data needed; the script exits early on pages without a filter sidebar.
+		await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicFiltersToggleRes));
+	}
 
 	// "Learning.mhtml" pairs with "Learning.xml" in the same folder.
 	string BuildLearnListSource(string file) {
@@ -821,6 +826,7 @@ internal sealed class WebView : IDisposable {
 			await InjectEpicComparisonSlider();
 			await InjectEpicSliderSequence();
 			await InjectEpicLearnList();
+			await InjectEpicFiltersToggle();
 			if (!string.IsNullOrWhiteSpace(pendingFragment)) {
 				string fragment = pendingFragment;
 				pendingFragment = string.Empty;

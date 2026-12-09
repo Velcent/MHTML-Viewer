@@ -45,6 +45,7 @@
 		<EmbeddedResource Include="src\Web\Scripts\EpicComparisonSlider.js" />
 		<EmbeddedResource Include="src\Web\Scripts\EpicSliderSequence.js" />
 		<EmbeddedResource Include="src\Web\Scripts\EpicLearnList.js" />
+		<EmbeddedResource Include="src\Web\Scripts\EpicFiltersToggle.js" />
 		<EmbeddedResource Include="src\Web\Scripts\ToggleSideBar.js" />
 		<TrimmerRootAssembly Include="Microsoft.Web.WebView2.Core" />
 	</ItemGroup>
