@@ -19,7 +19,8 @@
 		updateCount: true,
 		prefetch: true,
 		hideBrokenImages: true,
-		debug: false
+		debug: false,
+		encoding: "quoted-printable",   // "auto" | "quoted-printable" | "raw"
 	};
 
 	const options = Object.assign({}, defaults, window.__mhtmlLearnListOptions || {});
@@ -101,11 +102,49 @@
 		});
 	}
 
-	function normalize(text) {
+	// Sidecars are usually saved straight from the MHTML part body, so they are still
+	// quoted-printable. fetch() undoes charset only, never transfer encoding.
+	function prepare(text) {
 		if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+		if (resolveEncoding(text) === "quoted-printable") text = decodeQuotedPrintable(text);
 		if (text.indexOf("<!--") >= 0) text = text.replace(/<!--[\s\S]*?-->/g, "");
 		if (text.indexOf("<![CDATA[") >= 0) text = text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
 		return text;
+	}
+
+	function resolveEncoding(text) {
+		const forced = String(options.encoding || "auto").toLowerCase();
+		if (forced !== "auto") return forced;
+		// Strong QP markers: an escaped attribute quote or a soft line break.
+		if (/=3D\s*["']/.test(text) || /=\r?\n/.test(text)) return "quoted-printable";
+		// Already-decoded markup must never be decoded twice; URLs may legitimately contain "=3D".
+		if (/<li[\s>]/i.test(text)) return "raw";
+		return /=[0-9A-F]{2}/i.test(text) ? "quoted-printable" : "raw";
+	}
+
+	function decodeQuotedPrintable(text) {
+		if (text.indexOf("=") < 0) return text;
+		const decoder = new TextDecoder("utf-8");
+		const memo = new Map();
+		// Soft breaks are transport-only newlines, not content.
+		const joined = text.replace(/=\r?\n/g, "");
+		// Consecutive escapes decode as one byte run so multi-byte UTF-8 (=C3=A9, =E6=97=A5) survives.
+		return joined.replace(/(?:=[0-9A-Fa-f]{2})+/g, run => {
+			const hit = memo.get(run);
+			if (hit !== undefined) return hit;
+
+			const bytes = new Uint8Array(run.length / 3);
+			let ascii = true;
+			for (let i = 0, j = 0; i < run.length; i += 3, j++) {
+				const byte = parseInt(run.slice(i + 1, i + 3), 16);
+				bytes[j] = byte;
+				if (byte > 0x7F) ascii = false;
+			}
+
+			const value = ascii && bytes.length <= 256 ? String.fromCharCode(...bytes) : decoder.decode(bytes);
+			memo.set(run, value);
+			return value;
+		});
 	}
 
 	function indexCards(text) {
@@ -136,7 +175,7 @@
 
 	function boot(text) {
 		const began = performance.now();
-		raw = normalize(text);
+		raw = prepare(text);
 		const index = indexCards(raw);
 		starts = index.open;
 		ends = index.close;
