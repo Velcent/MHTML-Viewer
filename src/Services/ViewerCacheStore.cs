@@ -51,7 +51,7 @@ internal static class ViewerCacheStore {
 		}
 	}
 
-	static void WriteStringDictionary(BinaryWriter writer, Dictionary<string, string> items) {
+	internal static void WriteStringDictionary(BinaryWriter writer, Dictionary<string, string> items) {
 		// Count-prefixed collections keep the binary format compact and easy to read back sequentially.
 		writer.Write(items.Count);
 		foreach (var kv in items) {
@@ -60,7 +60,7 @@ internal static class ViewerCacheStore {
 		}
 	}
 
-	static Dictionary<string, string> ReadStringDictionary(BinaryReader reader, StringComparer comparer) {
+	internal static Dictionary<string, string> ReadStringDictionary(BinaryReader reader, StringComparer comparer) {
 		int count = reader.ReadInt32();
 		var items = new Dictionary<string, string>(count, comparer);
 		for (int i = 0; i < count; i++) {
@@ -70,14 +70,14 @@ internal static class ViewerCacheStore {
 		return items;
 	}
 
-	static void WriteNodeList(BinaryWriter writer, List<Node> nodes) {
+	internal static void WriteNodeList(BinaryWriter writer, List<Node> nodes) {
 		writer.Write(nodes.Count);
 		foreach (Node node in nodes) {
 			WriteNode(writer, node);
 		}
 	}
 
-	static List<Node> ReadNodeList(BinaryReader reader) {
+	internal static List<Node> ReadNodeList(BinaryReader reader) {
 		int count = reader.ReadInt32();
 		var nodes = new List<Node>(count);
 		for (int i = 0; i < count; i++) {

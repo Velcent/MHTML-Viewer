@@ -5,3 +5,5 @@ mhtml/
 assets/
 MHTMLViewer.exe
 publish/
+data/*
+!data/data.webp

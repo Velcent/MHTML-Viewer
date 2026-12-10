@@ -13,7 +13,20 @@ internal static class MhtmlDocumentLoader {
 		IReadOnlyDictionary<string, OfflineAsset> offlineAssets,
 		string documentResourceHost
 	) {
-		string content = File.ReadAllText(file);
+		using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
+		return Load(fs, offlineAssets, documentResourceHost);
+	}
+
+	/// <summary>
+	/// Stream overload used for documents streamed directly from the 7z data archive.
+	/// </summary>
+	public static LoadedDocument Load(
+		Stream stream,
+		IReadOnlyDictionary<string, OfflineAsset> offlineAssets,
+		string documentResourceHost
+	) {
+		using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 65536, leaveOpen: true);
+		string content = reader.ReadToEnd();
 		string? boundary = TryExtractBoundary(content);
 		if (string.IsNullOrWhiteSpace(boundary)) {
 			throw new InvalidOperationException("Invalid MHTML: multipart boundary not found.");

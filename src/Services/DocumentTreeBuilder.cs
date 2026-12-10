@@ -10,10 +10,19 @@ internal static class DocumentTreeBuilder {
 	/// Builds the sidebar tree from local MHTML/HTML files and folds platform/API variants into one entry.
 	/// </summary>
 	public static List<Node> Build(string root, string workspaceRoot) {
+		IEnumerable<string> files = Directory.Exists(root)
+			? Directory.EnumerateFiles(root, "*.mhtml", SearchOption.AllDirectories)
+				.Concat(Directory.EnumerateFiles(root, "*.html", SearchOption.AllDirectories))
+			: Enumerable.Empty<string>();
+		return BuildFromFiles(files, root, workspaceRoot);
+	}
+
+	/// <summary>
+	/// Builds the tree from an explicit file list so archive-backed (virtual) workspaces need no disk IO.
+	/// </summary>
+	public static List<Node> BuildFromFiles(IEnumerable<string> files, string root, string workspaceRoot) {
 		// Variant files use explicit "[--Option--]" suffixes and represent one logical topic in the sidebar.
-		List<string> allFiles = Directory
-			.EnumerateFiles(root, "*.mhtml", SearchOption.AllDirectories)
-			.Concat(Directory.EnumerateFiles(root, "*.html", SearchOption.AllDirectories))
+		List<string> allFiles = files
 			.GroupBy(GetSwitchVariantGroupKey, StringComparer.OrdinalIgnoreCase)
 			.Select(group => group
 				.OrderBy(GetSwitchVariantDefaultRank)
@@ -25,7 +34,23 @@ internal static class DocumentTreeBuilder {
 			.GroupBy(file => Path.GetDirectoryName(file)!)
 			.ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
 
-		return BuildNode(root, filesByDir, workspaceRoot);
+		// Derive the directory skeleton from file paths; archive-only folders do not exist on disk.
+		var dirsByParent = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+		string fullRoot = Path.GetFullPath(root);
+		foreach (string file in allFiles) {
+			string? dir = Path.GetDirectoryName(file);
+			while (!string.IsNullOrEmpty(dir) && !dir.Equals(fullRoot, StringComparison.OrdinalIgnoreCase)) {
+				string parent = Path.GetDirectoryName(dir) ?? string.Empty;
+				if (parent.Length == 0) break;
+				if (!dirsByParent.TryGetValue(parent, out HashSet<string>? children)) {
+					dirsByParent[parent] = children = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+				}
+				if (!children.Add(dir)) break;
+				dir = parent;
+			}
+		}
+
+		return BuildNode(fullRoot, filesByDir, dirsByParent, workspaceRoot);
 	}
 
 	/// <summary>
@@ -47,6 +72,7 @@ internal static class DocumentTreeBuilder {
 	/// Fallback first-file lookup used when the tree cache is not available.
 	/// </summary>
 	public static string FindFirstFile(string root, string workspaceRoot) {
+		if (!Directory.Exists(root)) return string.Empty;
 		IOrderedEnumerable<string> files = Directory.GetFiles(root, "*.mhtml", SearchOption.AllDirectories)
 			.GroupBy(GetSwitchVariantGroupKey, StringComparer.OrdinalIgnoreCase)
 			.Select(group => group
@@ -60,7 +86,7 @@ internal static class DocumentTreeBuilder {
 		return string.IsNullOrEmpty(first) ? string.Empty : ToWorkspacePath(workspaceRoot, first);
 	}
 
-	static List<Node> BuildNode(string currentDir, Dictionary<string, List<string>> filesByDir, string workspaceRoot) {
+	static List<Node> BuildNode(string currentDir, Dictionary<string, List<string>> filesByDir, Dictionary<string, HashSet<string>> dirsByParent, string workspaceRoot) {
 		var items = new ConcurrentBag<Node>();
 
 		// Files and folders are collected in parallel, then sorted once at the end for deterministic output.
@@ -74,10 +100,13 @@ internal static class DocumentTreeBuilder {
 			});
 		}
 
-		Parallel.ForEach(Directory.EnumerateDirectories(currentDir), dir => {
+		IEnumerable<string> subDirs = dirsByParent.TryGetValue(currentDir, out HashSet<string>? childDirs)
+			? childDirs
+			: Enumerable.Empty<string>();
+		Parallel.ForEach(subDirs, dir => {
 			if (!HasContent(dir, filesByDir)) return;
 
-			List<Node> children = BuildNode(dir, filesByDir, workspaceRoot);
+			List<Node> children = BuildNode(dir, filesByDir, dirsByParent, workspaceRoot);
 			// If a folder has a same-named document, clicking the folder opens that overview page.
 			string? twinFile = filesByDir.TryGetValue(currentDir, out List<string>? currentFiles)
 				? currentFiles.FirstOrDefault(file =>

@@ -11,16 +11,45 @@ internal static class ContentLocationIndexBuilder {
 	/// Builds a lookup from the original captured URL to its local MHTML file.
 	/// </summary>
 	public static Dictionary<string, string> Build(string root, string workspaceRoot) {
+		IEnumerable<string> files = Directory.Exists(root)
+			? Directory.EnumerateFiles(root, "*.mhtml", SearchOption.AllDirectories)
+			: Enumerable.Empty<string>();
+		return BuildFromFiles(files, workspaceRoot, ReadFilePrefix);
+	}
+
+	/// <summary>
+	/// Builds the lookup from an explicit file list. readPrefix supplies the first bytes of each
+	/// file so archive-backed documents can reuse a precomputed single-pass archive scan.
+	/// </summary>
+	public static Dictionary<string, string> BuildFromFiles(
+		IEnumerable<string> files,
+		string workspaceRoot,
+		Func<string, string?> readPrefix
+	) {
 		var map = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-		if (!Directory.Exists(root)) return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
 		// Each MHTML file stores the original captured URL near the top, so a small prefix read is enough.
-		Parallel.ForEach(
-			Directory.EnumerateFiles(root, "*.mhtml", SearchOption.AllDirectories),
-			file => TryAddFile(map, file, workspaceRoot)
-		);
-
+		Parallel.ForEach(files.Where(IsMhtmlFile), file => TryAddFile(map, file, workspaceRoot, readPrefix));
 		return map.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+	}
+
+	/// <summary>
+	/// Reads the small file prefix that contains the Snapshot-Content-Location header.
+	/// </summary>
+	public static string? ReadFilePrefix(string file) {
+		try {
+			using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 512, FileOptions.SequentialScan);
+			byte[] buffer = new byte[512];
+			int read = fs.Read(buffer, 0, buffer.Length);
+			return read <= 0 ? null : Encoding.ASCII.GetString(buffer, 0, read);
+		} catch {
+			return null;
+		}
+	}
+
+	static bool IsMhtmlFile(string file) {
+		string ext = Path.GetExtension(file);
+		return ext.Equals(".mhtml", StringComparison.OrdinalIgnoreCase)
+			|| ext.Equals(".mht", StringComparison.OrdinalIgnoreCase);
 	}
 
 	/// <summary>
@@ -37,15 +66,11 @@ internal static class ContentLocationIndexBuilder {
 		return url;
 	}
 
-	static void TryAddFile(ConcurrentDictionary<string, string> map, string file, string workspaceRoot) {
+	static void TryAddFile(ConcurrentDictionary<string, string> map, string file, string workspaceRoot, Func<string, string?> readPrefix) {
 		// The snapshot header is emitted before the MIME body; reading the first 512 bytes avoids full-file IO.
-		Span<byte> buffer = stackalloc byte[512];
-		using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 512, FileOptions.SequentialScan);
+		string? text = readPrefix(file);
+		if (string.IsNullOrEmpty(text)) return;
 
-		int read = fs.Read(buffer);
-		if (read <= 0) return;
-
-		string text = Encoding.ASCII.GetString(buffer[..read]);
 		int headerIndex = text.IndexOf(SnapshotLocationHeader, StringComparison.OrdinalIgnoreCase);
 		if (headerIndex < 0) return;
 

@@ -9,7 +9,7 @@ using System.Net;
 /// <summary>
 /// Main desktop shell that hosts three WebView2 surfaces: title bar, sidebar, and document viewer.
 /// </summary>
-internal sealed class WebView : IDisposable {
+internal sealed partial class WebView : IDisposable {
 	const int InitialWidth = 1900;
 	const int InitialHeight = 1000;
 	const int MinSidebarWidth = 220;
@@ -255,6 +255,7 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 	public async Task InitializeAsync() {
 		workspaceRoot = ResolveWorkspaceRoot();
 		baseRoot = Path.Combine(workspaceRoot, "mhtml");
+		OpenDataArchive();
 
 		string tempPath = AppPaths.TempDirectory;
 		var options = new CoreWebView2EnvironmentOptions(
@@ -301,35 +302,43 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		_ = GetTitleLoop();
 
 		await ShowTitleLoading(30, "Loading Assets...");
-		offlineAssets = OfflineAssetIndex.Load(
-			Path.Combine(workspaceRoot, "assets", "mhtml-uuid.tsv"),
-			workspaceRoot
-		);
+		offlineAssets = LoadOfflineAssets();
 
 		await ShowTitleLoading(60, "Loading Cache...");
-		string cachePath = Path.Combine(workspaceRoot, "assets", ViewerCacheStore.FileName);
-		if (!ViewerCacheStore.TryLoad(cachePath, out ViewerCacheData viewerCache)) {
-			// Cache miss: rebuild both the URL lookup and sidebar tree from the mhtml directory.
-			await ShowTitleLoading(50, "Building Link Index...");
-			foreach (var kv in ContentLocationIndexBuilder.Build(baseRoot, workspaceRoot)) {
-				contentLocationMap.TryAdd(kv.Key, kv.Value);
+		ViewerCacheData viewerCache;
+		if (archiveSource != null) {
+			// Archive-backed workspace: data/data-cache.bin skips the solid-archive scan on later runs.
+			string dataCachePath = Path.Combine(workspaceRoot, "data", ArchiveIndexCache.FileName);
+			string fingerprint = BuildDataFingerprint();
+			if (!ArchiveIndexCache.TryLoad(dataCachePath, fingerprint, out viewerCache)) {
+				viewerCache = await BuildArchiveCacheAsync();
+				ArchiveIndexCache.Save(dataCachePath, fingerprint, viewerCache);
 			}
+		} else {
+			string cachePath = Path.Combine(workspaceRoot, "assets", ViewerCacheStore.FileName);
+			if (!ViewerCacheStore.TryLoad(cachePath, out viewerCache)) {
+				// Cache miss: rebuild both the URL lookup and sidebar tree from the mhtml directory.
+				await ShowTitleLoading(50, "Building Link Index...");
+				foreach (var kv in ContentLocationIndexBuilder.Build(baseRoot, workspaceRoot)) {
+					contentLocationMap.TryAdd(kv.Key, kv.Value);
+				}
 
-			await ShowTitleLoading(80, "Building File Tree...");
-			List<Node> builtTree = DocumentTreeBuilder.Build(baseRoot, workspaceRoot);
-			string builtFirst = DocumentTreeBuilder.FindFirstTreePath(builtTree);
-			viewerCache = new ViewerCacheData(
-				builtFirst,
-				builtTree,
-				contentLocationMap.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)
-			);
-			ViewerCacheStore.Save(cachePath, viewerCache);
+				await ShowTitleLoading(80, "Building File Tree...");
+				List<Node> builtTree = DocumentTreeBuilder.Build(baseRoot, workspaceRoot);
+				string builtFirst = DocumentTreeBuilder.FindFirstTreePath(builtTree);
+				viewerCache = new ViewerCacheData(
+					builtFirst,
+					builtTree,
+					contentLocationMap.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)
+				);
+				ViewerCacheStore.Save(cachePath, viewerCache);
+			}
 		}
 
 		ApplyViewerCache(viewerCache);
 		string first = firstFilePath;
 		if (string.IsNullOrEmpty(first)) {
-			Native.ShowMessage(handle, "No MHTML files found in the mhtml folder.", "Error");
+			Native.ShowMessage(handle, "No MHTML files found in the mhtml folder or data archive.", "Error");
 			Native.PostQuitMessage(0);
 			return;
 		}
@@ -379,7 +388,9 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 
 	static bool LooksLikeWorkspaceRoot(string path) {
 		return Directory.Exists(Path.Combine(path, "mhtml"))
-			|| File.Exists(Path.Combine(path, "assets", "mhtml-uuid.tsv"));
+			|| File.Exists(Path.Combine(path, "assets", "mhtml-uuid.tsv"))
+			|| File.Exists(Path.Combine(path, "data", "data.7z"))
+			|| File.Exists(Path.Combine(path, "data", "data.7z.001"));
 	}
 
 	/// <summary>
@@ -388,16 +399,35 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 	string GetMime(string fileName) {
 		string ext = Path.GetExtension(fileName).ToLowerInvariant();
 		return ext switch {
+			".html" or ".htm" => "text/html; charset=utf-8",
+			".mhtml" or ".mht" => "multipart/related",
+			".css" => "text/css; charset=utf-8",
+			".js" => "text/javascript; charset=utf-8",
+			".xml" => "text/xml; charset=utf-8",
+			".json" => "application/json",
+			".txt" or ".tsv" => "text/plain; charset=utf-8",
 			".mp4" => "video/mp4",
+			".webm" => "video/webm",
+			".mp3" => "audio/mpeg",
+			".wav" => "audio/wav",
 			".png" => "image/png",
 			".jpg" or ".jpeg" => "image/jpeg",
+			".gif" => "image/gif",
+			".bmp" => "image/bmp",
 			".svg" => "image/svg+xml",
 			".ico" => "image/x-icon",
 			".webp" => "image/webp",
+			".woff" => "font/woff",
+			".woff2" => "font/woff2",
+			".ttf" => "font/ttf",
+			".pdf" => "application/pdf",
 			_ => "application/octet-stream"
 		};
 	}
 	void ConfigureLocalMediaHost(CoreWebView2 web) {
+		// With a data archive the folder mapping is skipped: WebResourceRequested never fires for
+		// mapped virtual hosts, so archive entries are served by ViewerWebResourceRequested instead.
+		if (archiveSource != null) return;
 		// media.local exposes files from the workspace while TryResolveLocalMediaPath enforces root bounds.
 		web.SetVirtualHostNameToFolderMapping(
 			LocalMediaHost,
@@ -563,7 +593,7 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		if (!TryResolveWorkspacePath(file, out string fullPath)) return string.Empty;
 
 		string sidecar = Path.ChangeExtension(fullPath, ".xml");
-		if (!File.Exists(sidecar)) return string.Empty;
+		if (!WorkspaceFileExists(sidecar)) return string.Empty;
 
 		return ToWorkspacePath(sidecar);
 	}
@@ -786,7 +816,14 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 			await ToggleSidebar();
 			return;
 		}
-		if (IsDocumentResourceUrl(e.Uri)) return;
+		if (IsDocumentResourceUrl(e.Uri)) {
+			// A relative link inside archive-served HTML can point at another workspace document.
+			if (TryResolveSiblingPath(e.Uri, out string siblingFile, out string siblingFragment) && IsDocumentFile(siblingFile)) {
+				e.Cancel = true;
+				await OpenDocument(siblingFile, siblingFragment);
+			}
+			return;
+		}
 		if (IsLocalMediaUrl(e.Uri)) return;
 		if (e.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) return;
 		await OpenLink(e);
@@ -874,7 +911,8 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 			}
 
 			if (IsHtmlFile(localFile)) {
-				await OpenHtml(localFile, localFragment, navigate: false);
+				if (archiveSource != null) e.Cancel = true;
+				await OpenHtml(localFile, localFragment, navigate: archiveSource == null);
 			} else {
 				e.Cancel = true;
 				await OpenMhtml(localFile, localFragment);
@@ -977,7 +1015,7 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		if (!rootPath.EndsWith(Path.DirectorySeparatorChar)) rootPath += Path.DirectorySeparatorChar;
 		// Do not allow crafted media.local URLs to escape the workspace.
 		if (!fullPath.StartsWith(rootPath, StringComparison.OrdinalIgnoreCase)) return false;
-		if (!File.Exists(fullPath)) return false;
+		if (!WorkspaceFileExists(fullPath)) return false;
 
 		file = fullPath;
 		return true;
@@ -1021,9 +1059,9 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 	bool TryResolveDocumentFullPath(string fullPath, out string file) {
 		file = string.Empty;
 		if (!IsDocumentFile(fullPath)) return false;
-		// File navigations are limited to workspace documents.
+		// File navigations are limited to workspace documents (archive-only or loose-only).
 		if (!IsPathInsideRoot(fullPath, workspaceRoot)) return false;
-		if (!File.Exists(fullPath)) return false;
+		if (!WorkspaceFileExists(fullPath)) return false;
 
 		file = ToWorkspacePath(fullPath);
 		return true;
@@ -1091,8 +1129,8 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 
 		await OpenMhtml(file, fragment, addHistory);
 	}
-	Task OpenHtml(string file, string fragment, bool addHistory = true, bool navigate = true) {
-		if (!TryResolveWorkspacePath(file, out string fullPath)) return Task.CompletedTask;
+	async Task OpenHtml(string file, string fragment, bool addHistory = true, bool navigate = true) {
+		if (!TryResolveWorkspacePath(file, out string fullPath)) return;
 		file = ToWorkspacePath(fullPath);
 		currentFilePath = file;
 		pendingFragment = fragment;
@@ -1100,17 +1138,39 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		State.Current.LastFile = file;
 		State.Save(State.Current);
 		if (addHistory) AddHistory(NavigationEntry.Document(file, fragment));
-		if (navigate) {
+		if (!navigate) return;
+
+		if (archiveSource == null) {
 			pendingLocalHtmlNavigationPath = file;
 			viewerWeb!.Navigate(new Uri(fullPath).AbsoluteUri);
+			return;
 		}
-		return Task.CompletedTask;
+
+		// Archive mode: HTML is served through the document resource host, never file://.
+		try {
+			byte[] bytes = await Task.Run(() => archiveSource!.ReadAllBytes(file));
+			currentDocument = new LoadedDocument(
+				string.Empty,
+				bytes,
+				new Dictionary<string, ResourceEntry>(StringComparer.Ordinal),
+				new Dictionary<string, ResourceEntry>(StringComparer.OrdinalIgnoreCase)
+			);
+			viewerWeb!.Navigate(BuildDocumentRootUrl());
+		} catch (Exception ex) {
+			await ShowError("Failed to open document:\\n" + ex.Message);
+		}
 	}
 	async Task OpenMhtml(string file, string fragment, bool addHistory = true) {
 		file = ToWorkspacePath(file);
 		currentFilePath = file;
 		pendingFragment = fragment;
-		currentDocument = documentCache.GetOrAdd(file, LoadDocument);
+		try {
+			// Archive decompression can take a while; keep the UI thread responsive.
+			currentDocument = await Task.Run(() => documentCache.GetOrAdd(file, LoadDocument));
+		} catch (Exception ex) {
+			await ShowError("Failed to open document:\\n" + ex.Message);
+			return;
+		}
 		State.Current.LastFile = file;
 		State.Save(State.Current);
 		if (addHistory) AddHistory(NavigationEntry.Document(file, fragment));
@@ -1203,13 +1263,25 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		if (!IsDocumentFile(fullPath)) return new List<SwitchVariantOption>();
 
 		string? directory = Path.GetDirectoryName(fullPath);
-		if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory)) return new List<SwitchVariantOption>();
+		if (string.IsNullOrWhiteSpace(directory)) return new List<SwitchVariantOption>();
 
 		string extension = Path.GetExtension(fullPath);
 		if (!SwitchVariantNaming.TrySplitName(Path.GetFileNameWithoutExtension(fullPath), out string baseName, out _)) return new List<SwitchVariantOption>();
 
 		try {
-			foreach (string candidate in Directory.EnumerateFiles(directory)) {
+			IEnumerable<string> candidates;
+			if (archiveSource != null) {
+				string virtualDir = ToWorkspacePath(directory);
+				candidates = archiveSource
+					.EnumerateFilesInDirectory(virtualDir)
+					.Select(relative => Path.GetFullPath(Path.Combine(workspaceRoot, relative.Replace('/', Path.DirectorySeparatorChar))));
+			} else {
+				candidates = Directory.Exists(directory)
+					? Directory.EnumerateFiles(directory)
+					: Enumerable.Empty<string>();
+			}
+
+			foreach (string candidate in candidates) {
 				if (!IsDocumentFile(candidate)) continue;
 				if (!Path.GetExtension(candidate).Equals(extension, StringComparison.OrdinalIgnoreCase)) continue;
 
@@ -1258,14 +1330,28 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 	/// <summary>
 	/// Serves the current MHTML root document and embedded resources to WebView2.
 	/// </summary>
-	void ViewerWebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs e) {
-		if (viewerWeb == null || currentDocument == null) return;
+	async void ViewerWebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs e) {
+		if (viewerWeb == null) return;
+
+		if (IsLocalMediaUrl(e.Request.Uri)) {
+			// In archive mode media.local has no folder mapping; serve loose files or archive entries here.
+			if (archiveSource != null) await ServeLocalMediaAsync(e);
+			return;
+		}
+
+		if (currentDocument == null) return;
 		if (!TryResolveDocumentResource(e.Request.Uri, out var resource)) return;
 
 		string contentType = resource.ContentType;
 		string headers = $"Content-Type: {contentType}\r\nAccess-Control-Allow-Origin: *";
 		Stream stream;
 		if (resource.FilePath != null) {
+			if (archiveSource != null) {
+				if (archiveSource.Contains(resource.FilePath)) {
+					await ServeArchiveEntryAsync(e, resource.FilePath, contentType);
+				}
+				return;
+			}
 			if (!TryResolveWorkspacePath(resource.FilePath, out string filePath) || !File.Exists(filePath)) return;
 			stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
 		} else {
@@ -1285,6 +1371,11 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		if (Uri.TryCreate(requestUrl, UriKind.Absolute, out var uri) &&
 			uri.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase) &&
 			uri.AbsolutePath.StartsWith("/document/", StringComparison.OrdinalIgnoreCase)) {
+			// Relative assets inside archive-served HTML land under /document/{version}/...
+			if (TryResolveSiblingPath(requestUrl, out string siblingFile, out _)) {
+				resource = new ResourceEntry(GetMime(siblingFile), null, siblingFile);
+				return true;
+			}
 			// The synthetic root URL always returns the parsed HTML for the current MHTML file.
 			resource = new ResourceEntry("text/html; charset=utf-8", document.HtmlBytes, null);
 			return true;
@@ -1303,7 +1394,10 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		if (!TryResolveWorkspacePath(file, out string fullPath)) {
 			throw new InvalidOperationException($"Document path is outside the workspace: {file}");
 		}
-
+		if (archiveSource != null) {
+			using var stream = new MemoryStream(archiveSource.ReadAllBytes(file), writable: false);
+			return MhtmlDocumentLoader.Load(stream, offlineAssets, DocumentResourceHost);
+		}
 		return MhtmlDocumentLoader.Load(fullPath, offlineAssets, DocumentResourceHost);
 	}
 
@@ -1314,6 +1408,7 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		viewerController?.Close();
 		navController?.Close();
 		titleController?.Close();
+		archiveSource?.Dispose();
 		if (backgroundBrush != IntPtr.Zero) {
 			Native.DeleteObject(backgroundBrush);
 			backgroundBrush = IntPtr.Zero;
