@@ -49,11 +49,33 @@ internal sealed partial class WebView {
 	}
 
 	/// <summary>
-	/// Cache key for data-cache.bin: archive volume metadata plus a cheap loose-file summary.
+	/// Loads the pre-built startup cache that ships inside the data archive at
+	/// assets/viewer-cache.bin. The archive is treated as read-only: a miss rebuilds
+	/// the index in memory instead of writing a cache file next to the volumes.
 	/// </summary>
-	string BuildDataFingerprint() {
-		return archiveSource!.Fingerprint;
+	bool TryLoadArchiveCache(out ViewerCacheData cache) {
+		cache = default!;
+		if (archiveSource == null) return false;
+
+		const string archiveCachePath = "assets/viewer-cache.bin";
+		if (!archiveSource.Contains(archiveCachePath)) return false;
+
+		try {
+			using var stream = new MemoryStream(archiveSource.ReadAllBytes(archiveCachePath), writable: false);
+			if (!ViewerCacheStore.TryLoad(stream, out cache)) return false;
+
+			// Cheap staleness guard: the cached first document must still exist in the archive.
+			if (!string.IsNullOrWhiteSpace(cache.FirstFile) && !archiveSource.Contains(cache.FirstFile)) {
+				cache = default!;
+				return false;
+			}
+			return true;
+		} catch {
+			cache = default!;
+			return false;
+		}
 	}
+
 	/// <summary>
 	/// First-run index build for archive mode: one sequential archive pass for snapshot headers,
 	/// then the shared tree/link builders over the merged loose + archive file list.

@@ -18,7 +18,20 @@ internal static class ViewerCacheStore {
 
 		try {
 			using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
-			using var reader = new BinaryReader(fs, Encoding.UTF8);
+			return TryLoad(fs, out cache);
+		} catch {
+			return false;
+		}
+	}
+
+	/// <summary>
+	/// Stream variant used to read the copy of the cache that ships inside the data archive.
+	/// </summary>
+	public static bool TryLoad(Stream stream, out ViewerCacheData cache) {
+		cache = default!;
+
+		try {
+			using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
 
 			// Magic and version guard the app from reading stale binary layouts.
 			if (!reader.ReadString().Equals(Magic, StringComparison.Ordinal)) return false;
@@ -31,6 +44,7 @@ internal static class ViewerCacheStore {
 			cache = new ViewerCacheData(firstFile, tree, locations);
 			return true;
 		} catch {
+			cache = default!;
 			return false;
 		}
 	}

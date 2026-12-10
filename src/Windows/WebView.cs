@@ -307,12 +307,9 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		await ShowTitleLoading(60, "Loading Cache...");
 		ViewerCacheData viewerCache;
 		if (archiveSource != null) {
-			// Archive-backed workspace: data/data-cache.bin skips the solid-archive scan on later runs.
-			string dataCachePath = Path.Combine(workspaceRoot, "data", ArchiveIndexCache.FileName);
-			string fingerprint = BuildDataFingerprint();
-			if (!ArchiveIndexCache.TryLoad(dataCachePath, fingerprint, out viewerCache)) {
+			// Archive mode: the startup cache ships INSIDE data.7z (assets/viewer-cache.bin).
+			if (!TryLoadArchiveCache(out viewerCache)) {
 				viewerCache = await BuildArchiveCacheAsync();
-				ArchiveIndexCache.Save(dataCachePath, fingerprint, viewerCache);
 			}
 		} else {
 			string cachePath = Path.Combine(workspaceRoot, "assets", ViewerCacheStore.FileName);
