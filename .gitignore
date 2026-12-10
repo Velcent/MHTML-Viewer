@@ -6,4 +6,5 @@ assets/
 MHTMLViewer.exe
 publish/
 data/*
+data_*
 !data/data.webp

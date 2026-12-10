@@ -37,6 +37,9 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 	const string ToggleSidebarRes = "ToggleSideBar.js";
 	const string DocumentResourceHost = "mhtml.local";
 	const string LocalMediaHost = "media.local";
+	static readonly string[] FallbackLinkPrefixes = {
+		"https://dev.epicgames.com/community/learning/courses/",
+	};
 	bool isTitleUpdated = false;
 	bool isTitleInit = false;
 	bool isLoading = false;
@@ -1090,6 +1093,37 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 			return false;
 		}
 	}
+	/// <summary>
+	/// Fallback link resolution: when a link under one of FallbackLinkPrefixes has no exact
+	/// index entry (the capture followed a redirect), resolve it to the closest captured URL
+	/// beneath it. Shallower matches win; ties pick the first in natural file order.
+	/// </summary>
+	bool TryResolveFallbackLink(string baseUrl, out string mappedFile) {
+		mappedFile = string.Empty;
+		if (string.IsNullOrEmpty(baseUrl)) return false;
+
+		foreach (string prefix in FallbackLinkPrefixes) {
+			if (!baseUrl.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+			if (baseUrl.Length <= prefix.Length) continue; // harus ada halaman di bawah prefix
+
+			string descendantPrefix = baseUrl + "/";
+			string? best = contentLocationMap
+				.Where(kv => kv.Key.StartsWith(descendantPrefix, StringComparison.OrdinalIgnoreCase))
+				// Match langsung (segmen paling sedikit) menang atas yang lebih dalam.
+				.OrderBy(kv => kv.Key[descendantPrefix.Length..].Split('/').Length)
+				// Redirect mendarat di chapter pertama; file bernomor "1. ..." urut natural duluan.
+				.ThenBy(kv => kv.Value, new NaturalComparer())
+				.Select(kv => (string?)kv.Value)
+				.FirstOrDefault();
+
+			if (!string.IsNullOrEmpty(best)) {
+				mappedFile = best;
+				return true;
+			}
+		}
+
+		return false;
+	}
 	static string NormalizeRelativePath(string path) {
 		return path.TrimStart('/', '\\')
 			.Replace('\\', '/');
@@ -1330,11 +1364,19 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 
 		string baseUrl = ContentLocationIndexBuilder.NormalizeUrl(url);
 
+		// Exact match
 		if (contentLocationMap.TryGetValue(baseUrl, out string? mappedFile) &&
 			TryResolveDocumentPath(mappedFile, out file, out _)) {
 			return true;
 		}
-		else return false;
+
+		// Fallback link
+		if (TryResolveFallbackLink(baseUrl, out mappedFile) &&
+			TryResolveDocumentPath(mappedFile, out file, out _)) {
+			return true;
+		}
+
+		return false;
 	}
 
 	/// <summary>
