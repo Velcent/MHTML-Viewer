@@ -307,7 +307,7 @@
 			const row = document.createElement("div");
 			row.className = "row";
 
-			const hasChildren = node.children && node.children.length;
+			const hasChildren = !node.hideChildren && node.children && node.children.length;
 			const arrow = document.createElement(hasChildren ? "button" : "span");
 			arrow.className = hasChildren ? "arrow arrow-button" : "arrow arrow-placeholder";
 			arrow.textContent = hasChildren ? ARROW_CLOSED : "";

@@ -345,6 +345,7 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 
 		List<Node> tree = viewerCache.Tree;
 		NormalizeTreePaths(tree);
+		MarkSidecarListNodes(tree);
 		viewerTree = tree;
 		titleCache.Clear();
 		NormalizePersistedState();
@@ -1254,6 +1255,18 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 			if (node.Children != null) {
 				NormalizeTreePaths(node.Children);
 			}
+		}
+	}
+	/// <summary>
+	/// Documents paired with a .xml sidecar render their own list in-page (EpicLearnList),
+	/// so the sidebar skips their child list. Computed per run; never stored in the cache.
+	/// </summary>
+	void MarkSidecarListNodes(List<Node> nodes) {
+		foreach (Node node in nodes) {
+			if (node.Children == null || node.Children.Count == 0) continue;
+			// Same sidecar rule as InjectEpicLearnList: "Page.mhtml" + "Page.xml".
+			node.HideChildren = !string.IsNullOrEmpty(BuildLearnListSource(node.Path));
+			MarkSidecarListNodes(node.Children);
 		}
 	}
 	List<SwitchVariantOption> BuildSwitchVariantOptions(string file) {

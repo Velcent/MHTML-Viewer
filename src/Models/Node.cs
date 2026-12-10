@@ -20,4 +20,8 @@ internal sealed class Node {
 	/// <summary>Nested sidebar items for directory-like nodes.</summary>
 	[JsonPropertyName("children")]
 	public List<Node>? Children { get; set; }
+
+	/// <summary>True when the target document has a .xml sidecar and renders its own list in-page.</summary>
+	[JsonPropertyName("hideChildren")]
+	public bool HideChildren { get; set; }
 }
