@@ -36,6 +36,12 @@ internal sealed class AppState {
 	/// <summary>When true, a newer app version is downloaded and installed automatically.</summary>
 	[JsonPropertyName("autoInstallUpdate")]
 	public bool AutoInstallUpdate { get; set; }
+
+	/// <summary>Update yang sudah dijalankan installer-nya, menunggu verifikasi versi setelah restart.</summary>
+	[JsonPropertyName("updatePending")] public UpdateAttempt? UpdatePending { get; set; }
+
+	/// <summary>Versi yang gagal dipasang berulang → auto-update diblokir untuk versi ini.</summary>
+	[JsonPropertyName("updateBlockedVersion")] public string? UpdateBlockedVersion { get; set; }
 }
 
 /// <summary>
@@ -68,3 +74,9 @@ internal static class State {
 	}
 }
 
+internal sealed class UpdateAttempt {
+	[JsonPropertyName("targetVersion")] public string TargetVersion { get; set; } = "";
+	[JsonPropertyName("fromVersion")] public string FromVersion { get; set; } = "";
+	[JsonPropertyName("attempts")] public int Attempts { get; set; }
+	[JsonPropertyName("atUtc")] public string AtUtc { get; set; } = "";
+}

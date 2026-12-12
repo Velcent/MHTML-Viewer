@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Diagnostics;
 
 /// <summary>
 /// App self-update (GitHub releases/latest → MHTML-Viewer.msi), the settings state,
@@ -16,21 +17,46 @@ internal sealed partial class WebView {
 	bool isCheckingUpdate;
 	bool isDownloadingUpdate;
 	double appUpdateProgress = -1;
+	string appUpdateStatus = "";
 	CancellationTokenSource? appUpdateCts;
 	List<DocUpdateInfo> docUpdates = new();
+	const int MaxAutoInstallAttempts = 2;   // lintas-restart: 2x gagal → stop, jangan loop
 
 	static string CurrentAppVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "0.0.0.0";
 
+	/// <summary>Dipanggil saat home dibuka: cek apakah update kemarin benar-benar terpasang.</summary>
+	internal void VerifyPendingUpdate() {
+		UpdateAttempt? p = State.Current.UpdatePending;
+		if (p == null) return;
+		if (!AppUpdateService.IsNewer(p.TargetVersion, CurrentAppVersion)) {
+			State.Current.UpdatePending = null;
+			State.Current.UpdateBlockedVersion = null;
+			State.Save(State.Current);
+			return;
+		}
+		if (p.Attempts >= MaxAutoInstallAttempts) {
+			State.Current.UpdateBlockedVersion = p.TargetVersion;
+			State.Current.AutoInstallUpdate = false;
+			State.Current.UpdatePending = null;
+			State.Save(State.Current);
+			pendingHomeToast = $"Update v{p.TargetVersion} gagal dipasang {p.Attempts}x (versi masih {CurrentAppVersion}). Auto-update dimatikan. Unduh manual dari Releases.";
+			pendingHomeToastIsError = true;
+		}
+	}
+
 	internal async Task HandleUpdateMessageAsync(string type, JsonElement msg) {
 		switch (type) {
-			case "refreshCatalog":
-				await RefreshDownloadCatalogAsync(manual: true);
-				break;
-			case "checkUpdate":
-				await CheckForUpdatesAsync(manual: true);
-				break;
+			case "refreshCatalog": await RefreshDownloadCatalogAsync(manual: true); break;
+			case "checkUpdate": await CheckForUpdatesAsync(manual: true); break;
 			case "installUpdate":
+				State.Current.UpdateBlockedVersion = null; // klik manual = boleh coba lagi
+				State.Current.UpdatePending = null;
+				State.Save(State.Current);
 				await InstallAppUpdateAsync(auto: false);
+				break;
+			case "cancelUpdate": appUpdateCts?.Cancel(); break;
+			case "openReleases":
+				Process.Start(new ProcessStartInfo { FileName = AppUpdateService.ManualDownloadUrl, UseShellExecute = true });
 				break;
 			case "setAutoInstall":
 				State.Current.AutoInstallUpdate = msg.GetProperty("value").GetBoolean();
@@ -38,7 +64,7 @@ internal sealed partial class WebView {
 				await PushMetaAsync();
 				break;
 			case "updateDoc": {
-				string id = msg.GetProperty("id").GetString() ?? string.Empty;
+				string id = msg.GetProperty("id").GetString() ?? "";
 				DocEntry? doc = State.Current.Docs.FirstOrDefault(d => d.Id.Equals(id, StringComparison.Ordinal));
 				if (doc?.CatalogId != null) await StartDownloadAsync(doc.CatalogId, updateMode: true);
 				break;
@@ -113,7 +139,10 @@ internal sealed partial class WebView {
 			isDownloadingUpdate ? appUpdateProgress : -1,
 			State.Current.AutoInstallUpdate,
 			isCheckingUpdate,
-			docUpdates
+			docUpdates,
+			appUpdateStatus,
+			appUpdate != null && string.Equals(State.Current.UpdateBlockedVersion, appUpdate.Version, StringComparison.OrdinalIgnoreCase),
+			InstallLocation.ResolveInstallDir()
 		);
 		return JsonSerializer.Serialize(meta, AppJsonContext.Default.HomeMeta);
 	}
@@ -130,6 +159,7 @@ internal sealed partial class WebView {
 		try {
 			using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 			appUpdate = await AppUpdateService.CheckAsync(CurrentAppVersion, cts.Token);
+			if (appUpdate != null && !AppUpdateService.IsNewer(appUpdate.Version, CurrentAppVersion)) appUpdate = null;
 		} catch (Exception ex) {
 			if (manual) await HomeError("Update check failed: " + ex.Message);
 		} finally {
@@ -138,31 +168,61 @@ internal sealed partial class WebView {
 		RefreshDocsUpdates();
 		await PushMetaAsync();
 		await RefreshCardsAsync();
-		if (appUpdate != null && State.Current.AutoInstallUpdate) {
+		if (appUpdate != null && State.Current.AutoInstallUpdate
+			&& !string.Equals(State.Current.UpdateBlockedVersion, appUpdate.Version, StringComparison.OrdinalIgnoreCase)) {
 			await InstallAppUpdateAsync(auto: true);
 		}
 	}
 
 	async Task InstallAppUpdateAsync(bool auto) {
 		if (appUpdate == null || isDownloadingUpdate) return;
+		if (auto && string.Equals(State.Current.UpdateBlockedVersion, appUpdate.Version, StringComparison.OrdinalIgnoreCase)) return;
+
+		UpdateAttempt? prev = State.Current.UpdatePending;
+		int attemptNo = (prev != null && prev.TargetVersion == appUpdate.Version ? prev.Attempts : 0) + 1;
+		if (auto && attemptNo > MaxAutoInstallAttempts) {
+			State.Current.UpdateBlockedVersion = appUpdate.Version;
+			State.Current.AutoInstallUpdate = false;
+			State.Save(State.Current);
+			await HomeError($"Update v{appUpdate.Version} sudah {MaxAutoInstallAttempts}x gagal dipasang. Auto-update dimatikan; unduh manual dari Releases.");
+			await PushMetaAsync();
+			return;
+		}
+
 		isDownloadingUpdate = true;
 		appUpdateProgress = 0;
+		appUpdateStatus = "Starting...";
 		using var cts = new CancellationTokenSource();
 		appUpdateCts = cts;
 		await PushMetaAsync();
 		try {
-			var progress = new Progress<double>(p => {
-				appUpdateProgress = p;
+			var progress = new Progress<AppUpdateProgress>(p => {
+				appUpdateProgress = p.Percent;
+				appUpdateStatus = p.Status;
 				ObserveScriptFault(PushMetaAsync());
 			});
 			string msiPath = await AppUpdateService.DownloadMsiAsync(appUpdate, progress, cts.Token);
-			AppUpdateService.LaunchInstaller(msiPath, silent: auto);
-			// Close so the MSI can replace the running exe; WM_CLOSE goes through the normal shutdown path.
+
+			string installDir = InstallLocation.ResolveInstallDir();
+			bool sameVersion = InstallLocation.TryGetInstalledProduct(out string installedVer, out _, out _)
+				&& AppUpdateService.NormalizeVersion(installedVer) == AppUpdateService.NormalizeVersion(appUpdate.Version);
+
+			State.Current.UpdatePending = new UpdateAttempt {
+				TargetVersion = appUpdate.Version,
+				FromVersion = CurrentAppVersion,
+				Attempts = attemptNo,
+				AtUtc = DateTime.UtcNow.ToString("O")
+			};
+			State.Save(State.Current);
+
+			appUpdateStatus = $"Installing to {installDir}...";
+			await PushMetaAsync();
+			AppUpdateService.LaunchInstaller(msiPath, silent: auto, installDir: installDir, sameVersionInstalled: sameVersion);
 			PostWin32Message(handle, WmCloseMessage, IntPtr.Zero, IntPtr.Zero);
-		} catch (OperationCanceledException) {
-		} catch (Exception ex) {
-			await HomeError("Update failed: " + ex.Message);
-		} finally {
+		}
+		catch (OperationCanceledException) { appUpdateStatus = "Canceled."; }
+		catch (Exception ex) { appUpdateStatus = ex.Message; await HomeError("Update failed: " + ex.Message); }
+		finally {
 			isDownloadingUpdate = false;
 			appUpdateProgress = -1;
 			appUpdateCts = null;

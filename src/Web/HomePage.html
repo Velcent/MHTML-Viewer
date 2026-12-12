@@ -93,6 +93,7 @@
 			</div>
 			<div id="headerActions">
 				<button class="btn accent hidden" id="appUpdateBtn" onclick="send({type:'installUpdate'})"></button>
+				<button class="btn danger hidden" id="appUpdateCancelBtn" onclick="send({type:'cancelUpdate'})">Cancel</button>
 			<button class="btn icon" id="settingsBtn" title="Settings" onclick="showPanel('panelSettings')">
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
 			</button>
@@ -143,12 +144,14 @@
 			<div class="panel hidden" id="panelSettings">
 				<h2>Settings</h2>
 				<p id="verText" class="muted"></p>
+				<p id="installDirText" class="muted small"></p>
 				<label id="autoInstallLabel"><input type="checkbox" id="autoInstall"> Auto install update</label>
 				<p class="muted small">When enabled, a new app version is downloaded and installed automatically at startup.</p>
 				<p id="settingsStatus" class="muted"></p>
 				<div class="footer">
 					<button class="btn" id="checkBtn" onclick="send({type:'checkUpdate'})">Check for updates</button>
 					<button class="btn accent hidden" id="installNowBtn" onclick="send({type:'installUpdate'})">Install update</button>
+					<button class="btn" onclick="send({type:'openReleases'})">Open Releases</button>
 					<button class="btn" onclick="closePopup()">Close</button>
 				</div>
 			</div>
@@ -241,18 +244,21 @@
 
 		function renderMeta() {
 			const ub = document.getElementById("appUpdateBtn");
+			const cb2 = document.getElementById("appUpdateCancelBtn");
 			if (meta && meta.updateProgress >= 0) {
-				ub.classList.remove("hidden");
-				ub.disabled = true;
+				ub.classList.remove("hidden"); ub.disabled = true;
 				ub.textContent = "Updating... " + Math.round(meta.updateProgress * 100) + "%";
+				ub.title = meta.updateStatus || "";
+				cb2.classList.remove("hidden");
 			} else if (meta && meta.updateVersion) {
-				ub.classList.remove("hidden");
-				ub.disabled = false;
+				ub.classList.remove("hidden"); ub.disabled = false;
 				ub.textContent = "\u2b06 Update to v" + meta.updateVersion;
+				cb2.classList.add("hidden");
 			} else {
-				ub.classList.add("hidden");
+				ub.classList.add("hidden"); cb2.classList.add("hidden");
 			}
 			document.getElementById("verText").textContent = "Current version: " + (meta ? meta.version : "?");
+			document.getElementById("installDirText").textContent = "Install folder: " + (meta && meta.installDir ? meta.installDir : "?");
 			document.getElementById("autoInstall").checked = !!(meta && meta.autoInstall);
 			const cb = document.getElementById("checkBtn");
 			cb.disabled = !!(meta && (meta.checking || meta.updateProgress >= 0));
@@ -261,8 +267,10 @@
 			ib.classList.toggle("hidden", !(meta && meta.updateVersion));
 			ib.disabled = !!(meta && meta.updateProgress >= 0);
 			document.getElementById("settingsStatus").textContent = !meta ? ""
+				: meta.updateProgress >= 0 ? (meta.updateStatus || "Downloading...")
 				: meta.checking ? "Checking for updates..."
-				: meta.updateVersion ? "Update available: v" + meta.updateVersion + (meta.autoInstall ? " (auto install on)" : "")
+				: meta.updateVersion ? "Update available: v" + meta.updateVersion
+					+ (meta.updateBlocked ? " (auto-update diblokir: gagal dipasang berulang)" : (meta.autoInstall ? " (auto install on)" : ""))
 				: "You are up to date.";
 			renderDownloadList();
 		}

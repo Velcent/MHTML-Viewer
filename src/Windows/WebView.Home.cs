@@ -68,6 +68,8 @@ internal sealed partial class WebView {
 
 	/// <summary>Called from ViewerNavigationCompleted when the homepage finished loading.</summary>
 	async Task OnHomeNavigatedAsync() {
+		VerifyPendingUpdate();
+		InstallLocation.RememberCurrentLocation();
 		RefreshDocsUpdates();
 		ScanIncompleteDownloads();
 		string cardsJson = BuildCardsJson();

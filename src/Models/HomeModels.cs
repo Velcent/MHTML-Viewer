@@ -66,8 +66,11 @@ internal sealed record DocUpdateInfo(
 internal sealed record HomeMeta(
 	[property: JsonPropertyName("version")] string Version,
 	[property: JsonPropertyName("updateVersion")] string? UpdateVersion,
-	[property: JsonPropertyName("updateProgress")] double UpdateProgress, // <0 = not downloading
+	[property: JsonPropertyName("updateProgress")] double UpdateProgress, // <0 = tidak download
 	[property: JsonPropertyName("autoInstall")] bool AutoInstall,
 	[property: JsonPropertyName("checking")] bool Checking,
-	[property: JsonPropertyName("docUpdates")] List<DocUpdateInfo> DocUpdates
+	[property: JsonPropertyName("docUpdates")] List<DocUpdateInfo> DocUpdates,
+	[property: JsonPropertyName("updateStatus")] string UpdateStatus,
+	[property: JsonPropertyName("updateBlocked")] bool UpdateBlocked,
+	[property: JsonPropertyName("installDir")] string InstallDir
 );
