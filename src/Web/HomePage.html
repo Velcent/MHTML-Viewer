@@ -403,14 +403,15 @@
 				const j = jobs.find(x => x.id === el.dataset.jobId);
 				if (!j) return;
 				const pct = jobPercent(j);
-				const color = j.state === "downloading" ? "#4cafef" : j.state === "paused" ? "#f0c36d" : "#9a9aa5";
+				const maint = !!(j.progress && j.progress.status === "maintenance");
+				const color = maint ? "#f0c36d" : j.state === "downloading" ? "#4cafef" : j.state === "paused" ? "#f0c36d" : "#9a9aa5";
 				const ring = el.querySelector(".ringFg");
 				ring.style.strokeDashoffset = (C * (1 - Math.min(100, pct) / 100)).toFixed(2);
 				ring.setAttribute("stroke", color);
 				const label = el.querySelector(".ringLabel");
 				label.textContent = j.state === "queued" ? "#" + j.queuePos : Math.round(pct) + "%";
 				label.setAttribute("fill", color);
-				const verb = el.classList.contains("updating") ? "Updating" : "Downloading";
+				const verb = maint ? "Maintenance" : el.classList.contains("updating") ? "Updating" : "Downloading";
 				el.querySelector(".cardSub").textContent =
 					j.state === "downloading" ? verb + " \u00b7 " + pct.toFixed(0) + "%"
 					: j.state === "queued" ? "Queued #" + j.queuePos
@@ -440,7 +441,7 @@
 				const total = entry.parts.reduce((s, p) => s + (p.size || 0), 0);
 				const j = jobs.find(x => x.id === entry.id);
 				metaEl.textContent = entry.parts.length + " parts" + (total ? " \u00b7 " + formatBytes(total) : "")
-					+ (j ? " \u00b7 " + (j.state === "queued" ? "Queued #" + j.queuePos : j.state === "downloading" ? "Downloading" : "Paused") : "");
+					+ (j ? " \u00b7 " + (j.state === "queued" ? "Queued #" + j.queuePos : j.state === "downloading" ? (j.progress && j.progress.status === "maintenance" ? "Maintenance" : "Downloading") : "Paused") : "");
 				info.appendChild(nm); info.appendChild(metaEl);
 				const btn = document.createElement("button");
 				btn.className = "btn icon";
@@ -497,7 +498,7 @@
 			document.getElementById("dlName").textContent = j.name;
 			document.getElementById("dlBar").style.width = pct.toFixed(1) + "%";
 			let stats = pct.toFixed(1) + "%  \u00b7  " + formatBytes(done) + " / " + formatBytes(total);
-			if (p && p.speed > 0 && j.state === "downloading") {
+			if (p && p.speed > 0 && j.state === "downloading" && p.status !== "maintenance") {
 				stats += "  \u00b7  " + formatBytes(p.speed) + "/s";
 				stats += "  \u00b7  ETA " + formatEta(Math.max(0, Math.round((total - done) / p.speed)));
 			}
@@ -505,9 +506,9 @@
 			const statusEl = document.getElementById("dlStatus");
 			let status = j.message || (p ? p.message : "");
 			if (j.state === "queued") status = "Queued (#" + j.queuePos + ") - waiting for the active download.";
-			else if (j.state === "downloading" && !status) status = "Downloading...";
+			else if (j.state === "downloading" && !status) status = (p && p.status === "maintenance") ? "Maintenance on GitHub - waiting for the update to complete..." : "Downloading...";
 			statusEl.textContent = status;
-			statusEl.className = (p && (p.status === "retrying" || p.status === "waiting")) ? "warn" : "muted";
+			statusEl.className = (p && (p.status === "retrying" || p.status === "waiting" || p.status === "maintenance")) ? "warn" : "muted";
 			const partsEl = document.getElementById("dlParts");
 			const count = p ? p.parts.length : 0;
 			if (detailJobId !== j.id || partsEl.childElementCount !== count) {
@@ -541,7 +542,8 @@
 			const pill = document.getElementById("pill");
 			const active = jobs.find(j => j.state === "downloading");
 			if (!active) { pill.classList.add("hidden"); return; }
-			pill.textContent = "\u2b07 " + active.name + " \u00b7 " + jobPercent(active).toFixed(0) + "%";
+			const maint = active.progress && active.progress.status === "maintenance";
+			pill.textContent = maint ? "\u23f3 " + active.name + " \u00b7 maintenance" : "\u2b07 " + active.name + " \u00b7 " + jobPercent(active).toFixed(0) + "%";
 			pill.classList.toggle("hidden", !document.getElementById("overlay").classList.contains("hidden"));
 		}
 

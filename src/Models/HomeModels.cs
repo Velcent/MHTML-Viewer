@@ -40,7 +40,7 @@ internal sealed record DownloadProgress(
 	[property: JsonPropertyName("total")] long Total,
 	[property: JsonPropertyName("done")] long Done,
 	[property: JsonPropertyName("speed")] long Speed,
-	[property: JsonPropertyName("status")] string Status,  // downloading | retrying | waiting | verifying | done | canceled
+	[property: JsonPropertyName("status")] string Status,  // downloading | retrying | waiting | verifying | maintenance | done | canceled
 	[property: JsonPropertyName("message")] string Message,
 	[property: JsonPropertyName("parts")] List<DownloadPartProgress> Parts
 );

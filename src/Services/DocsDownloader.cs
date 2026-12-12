@@ -7,23 +7,35 @@ using System.Security.Cryptography;
 /// Resumable multi-part docs downloader. Parts download in parallel into *.partial files,
 /// resume with HTTP Range after any error, and keep retrying while the internet is reachable.
 /// SHA-256 is computed while bytes stream in; parts are verified against catalog hashes and
-/// renamed to final names only when size+hash check out. data.json is written next to the parts.
+/// renamed to final names only when size+hash check out.
+/// data.json is saved BEFORE the first byte downloads (baseline = initial catalog hashes,
+/// complete:false) and rewritten with measured hashes once everything finishes (complete:true).
+/// While downloading, the GitHub release is polled: when any part hash changes (docs update /
+/// maintenance in progress), all workers stop and the job waits until EVERY hash has changed
+/// (or the release stops changing), then the new data.json baseline is saved and the download
+/// resumes automatically with the new files.
 /// </summary>
 internal sealed class DocsDownloader {
 	const int MaxParallelParts = 2;
 	const int BufferBytes = 1024 * 1024;
 	const int IdleTimeoutMs = 30_000;
 	const int ReportIntervalMs = 300;
+	const int CatalogPollMs = 30_000;      // interval cek hash release GitHub saat download
+	const int StablePollsToAccept = 8;     // ~4 menit: rilis lengkap & diam = update selesai
+	const int FrozenPollsFallback = 40;    // ~20 menit: rilis diam total = pakai kondisi terakhir (anti-hang)
 
 	internal static readonly HttpClient Http = CreateClient();
 
 	readonly DownloadCatalogEntry entry;
+	readonly string dataDir;
 	readonly IProgress<DownloadProgress> progress;
-	readonly PartState[] parts;
 	readonly bool updateMode;
 	readonly DocsManifest? existingManifest;
 	readonly object gate = new();
 	readonly Stopwatch clock = Stopwatch.StartNew();
+	PartState[] parts;
+	List<DownloadPart> baselineParts;      // hash awal yang tercatat di data.json baseline
+	readonly bool hashWatchEnabled;
 	long lastReportAt;
 	long lastSpeedAt;
 	long lastSpeedBytes;
@@ -43,23 +55,30 @@ internal sealed class DocsDownloader {
 		public string State = "pending";
 	}
 
+	enum RemoteChangeState { Unchanged, InProgress, Changed }
+
 	DocsDownloader(DownloadCatalogEntry entry, string dataDir, IProgress<DownloadProgress> progress, bool updateMode) {
 		this.entry = entry;
+		this.dataDir = dataDir;
 		this.progress = progress;
 		this.updateMode = updateMode;
 		existingManifest = DocsManifestStore.Load(dataDir);
-		parts = entry.Parts.Select(part => {
-			string name = part.Url.Split('/').Last();
-			return new PartState {
-				Name = name,
-				Url = part.Url,
-				FinalPath = Path.Combine(dataDir, name),
-				PartialPath = Path.Combine(dataDir, name + ".partial"),
-				ExpectedSha256 = string.IsNullOrWhiteSpace(part.Sha256) ? null : part.Sha256.ToLowerInvariant(),
-				Size = part.Size
-			};
-		}).ToArray();
+		baselineParts = entry.Parts;
+		hashWatchEnabled = entry.Parts.Count > 0 && entry.Parts.All(p => !string.IsNullOrWhiteSpace(p.Sha256));
+		parts = BuildParts(entry.Parts);
 	}
+
+	PartState[] BuildParts(List<DownloadPart> source) => source.Select(part => {
+		string name = part.Url.Split('/').Last();
+		return new PartState {
+			Name = name,
+			Url = part.Url,
+			FinalPath = Path.Combine(dataDir, name),
+			PartialPath = Path.Combine(dataDir, name + ".partial"),
+			ExpectedSha256 = string.IsNullOrWhiteSpace(part.Sha256) ? null : part.Sha256.ToLowerInvariant(),
+			Size = part.Size
+		};
+	}).ToArray();
 
 	public static async Task<DocEntry> RunAsync(
 		DownloadCatalogEntry entry,
@@ -72,13 +91,29 @@ internal sealed class DocsDownloader {
 		Directory.CreateDirectory(dataDir);
 		var downloader = new DocsDownloader(entry, dataDir, progress, updateMode);
 		await downloader.InitializeAsync(ct);
+		downloader.SaveBaselineManifest(); // data.json awal: hash pembanding selama download
 		downloader.Report(force: true);
 
 		try {
-			await Parallel.ForEachAsync(
-				downloader.parts.Where(p => p.State != "done"),
-				new ParallelOptions { MaxDegreeOfParallelism = MaxParallelParts, CancellationToken = ct },
-				(part, token) => new ValueTask(downloader.DownloadPartWithRetryAsync(part, token)));
+			while (true) {
+				ct.ThrowIfCancellationRequested();
+				bool maintenanceHit = await downloader.DownloadAllPartsAsync(ct);
+				ct.ThrowIfCancellationRequested(); // pause/cancel user selalu menang
+				if (maintenanceHit) {
+					downloader.FreezePartsForMaintenance();
+					await downloader.WaitForMaintenanceEndAsync(ct);
+					continue;
+				}
+				// Semua part selesai: satu cek terakhir, siapa tahu rilis berubah tepat di akhir.
+				DownloadCatalogEntry? remote = downloader.hashWatchEnabled
+					? await DownloadCatalog.FetchEntryAsync(entry.Id, ct)
+					: null;
+				if (remote != null && downloader.CompareWithBaseline(remote.Parts) != RemoteChangeState.Unchanged) {
+					await downloader.WaitForMaintenanceEndAsync(ct, remote);
+					continue;
+				}
+				break;
+			}
 		} catch (OperationCanceledException) {
 			downloader.SetStatus("canceled", "Download canceled. Partial files are kept for resume.");
 			throw;
@@ -93,6 +128,7 @@ internal sealed class DocsDownloader {
 			CatalogId = entry.Id,
 			Name = entry.Name,
 			UpdatedAtUtc = DateTime.UtcNow.ToString("O"),
+			Complete = true,
 			Parts = downloader.parts.Select(p => new DocsManifestPart {
 				Name = p.Name,
 				Size = new FileInfo(p.FinalPath).Length,
@@ -125,7 +161,9 @@ internal sealed class DocsDownloader {
 	}
 
 	string? FindManifestHash(string name, long size) {
-		return existingManifest?.Parts.FirstOrDefault(p =>
+		// Baseline complete:false berisi hash harapan, bukan hash file yang sudah terverifikasi.
+		if (existingManifest is not { Complete: true }) return null;
+		return existingManifest.Parts.FirstOrDefault(p =>
 			p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && p.Size == size)?.Sha256;
 	}
 
@@ -191,6 +229,186 @@ internal sealed class DocsDownloader {
 			part.Sha256 = await HashFileAsync(part.FinalPath, ct);
 		}
 	}
+
+	/// <summary>Unduh semua part tersisa. Return true kalau watcher menghentikannya karena maintenance.</summary>
+	async Task<bool> DownloadAllPartsAsync(CancellationToken ct) {
+		using var runCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		using var watchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		Task watcher = hashWatchEnabled ? WatchReleaseAsync(watchCts.Token, runCts) : Task.CompletedTask;
+		try {
+			await Parallel.ForEachAsync(
+				parts.Where(p => p.State != "done"),
+				new ParallelOptions { MaxDegreeOfParallelism = MaxParallelParts, CancellationToken = runCts.Token },
+				(part, token) => new ValueTask(DownloadPartWithRetryAsync(part, token)));
+			return false;
+		} catch (OperationCanceledException) when (!ct.IsCancellationRequested) {
+			return true; // watcher menghentikan worker: masuk mode maintenance
+		} finally {
+			watchCts.Cancel();
+			try { await watcher; } catch (OperationCanceledException) { }
+			runCts.Cancel();
+		}
+	}
+
+	/// <summary>Poll rilis GitHub selama download; satu hash berubah = cancel worker (maintenance).</summary>
+	async Task WatchReleaseAsync(CancellationToken watchCt, CancellationTokenSource runCts) {
+		while (!watchCt.IsCancellationRequested) {
+			await Task.Delay(CatalogPollMs, watchCt);
+			DownloadCatalogEntry? remote = await DownloadCatalog.FetchEntryAsync(entry.Id, watchCt);
+			if (remote == null) continue; // offline/API error: jangan ubah state
+			if (CompareWithBaseline(remote.Parts) == RemoteChangeState.Unchanged) continue;
+			SetStatus("maintenance", "Docs are being updated on GitHub (maintenance). Download pending - it resumes automatically when the update completes.");
+			runCts.Cancel();
+			return;
+		}
+	}
+
+	/// <summary>Bandingkan hash rilis GitHub dengan hash awal di baseline data.json.</summary>
+	RemoteChangeState CompareWithBaseline(List<DownloadPart> remoteParts) {
+		if (!hashWatchEnabled || remoteParts.Count == 0) return RemoteChangeState.Unchanged;
+		bool allDigests = remoteParts.All(p => !string.IsNullOrWhiteSpace(p.Sha256));
+		bool allNamesPresent = baselineParts.All(b => remoteParts.Any(r =>
+			PartName(r).Equals(PartName(b), StringComparison.OrdinalIgnoreCase)));
+		int matched = remoteParts.Count(r => {
+			DownloadPart? local = baselineParts.FirstOrDefault(b =>
+				PartName(b).Equals(PartName(r), StringComparison.OrdinalIgnoreCase));
+			return local != null && string.Equals(local.Sha256, r.Sha256, StringComparison.OrdinalIgnoreCase);
+		});
+		if (!allDigests || !allNamesPresent) return RemoteChangeState.InProgress; // upload masih berjalan
+		if (matched == remoteParts.Count && remoteParts.Count == baselineParts.Count) return RemoteChangeState.Unchanged;
+		if (matched == 0) return RemoteChangeState.Changed; // semua hash sudah berubah
+		return RemoteChangeState.InProgress;                // baru sebagian yang berubah
+	}
+
+	/// <summary>
+	/// Tunggu update GitHub selesai: semua hash part harus berubah dari baseline.
+	/// Kalau rilis berhenti berubah cukup lama (upload parsial/stall), terima kondisi terakhir
+	/// supaya download tidak menggantung selamanya. Setelah itu baseline data.json baru disimpan
+	/// dan part yang hash-nya berubah otomatis diunduh ulang oleh loop utama.
+	/// </summary>
+	async Task WaitForMaintenanceEndAsync(CancellationToken ct, DownloadCatalogEntry? firstRemote = null) {
+		SetStatus("maintenance", "Docs are being updated on GitHub (maintenance). Download pending - waiting for the update to complete...");
+		string? lastSignature = null;
+		int stablePolls = 0;
+		DownloadCatalogEntry? remote = firstRemote;
+		while (true) {
+			ct.ThrowIfCancellationRequested();
+			remote ??= await DownloadCatalog.FetchEntryAsync(entry.Id, ct);
+			if (remote == null) {
+				SetStatus("maintenance", "Maintenance: cannot reach GitHub - waiting for the connection...");
+			} else {
+				string signature = string.Join("|", remote.Parts.Select(p => PartName(p) + ":" + (p.Sha256 ?? p.Size.ToString())));
+				stablePolls = signature == lastSignature ? stablePolls + 1 : 0;
+				lastSignature = signature;
+
+				RemoteChangeState verdict = CompareWithBaseline(remote.Parts);
+				if (verdict == RemoteChangeState.Unchanged) {
+					// False alarm (digest baru muncul / rilis dikembalikan): lanjut dengan file lama.
+					SetStatus("downloading", "GitHub files unchanged - resuming...");
+					return;
+				}
+				bool releaseComplete = remote.Parts.Count > 0
+					&& remote.Parts.All(p => !string.IsNullOrWhiteSpace(p.Sha256))
+					&& baselineParts.All(b => remote.Parts.Any(r => PartName(r).Equals(PartName(b), StringComparison.OrdinalIgnoreCase)));
+				if (verdict == RemoteChangeState.Changed
+					|| (releaseComplete && stablePolls >= StablePollsToAccept)
+					|| stablePolls >= FrozenPollsFallback) {
+					await AdoptRemoteAsync(remote, ct);
+					return;
+				}
+				int changed = remote.Parts.Count(r => {
+					DownloadPart? local = baselineParts.FirstOrDefault(b =>
+						PartName(b).Equals(PartName(r), StringComparison.OrdinalIgnoreCase));
+					return local == null || !string.Equals(local.Sha256, r.Sha256, StringComparison.OrdinalIgnoreCase);
+				});
+				SetStatus("maintenance", $"Maintenance on GitHub: {changed}/{remote.Parts.Count} parts updated - waiting for the rest...");
+			}
+			await Task.Delay(CatalogPollMs, ct);
+			remote = null;
+		}
+	}
+
+	/// <summary>Update selesai: pakai hash baru, buang file versi lama, simpan baseline data.json baru.</summary>
+	async Task AdoptRemoteAsync(DownloadCatalogEntry remote, CancellationToken ct) {
+		SetStatus("verifying", "GitHub update complete - applying new hashes...");
+		var adopted = new List<PartState>();
+		foreach (DownloadPart part in remote.Parts.OrderBy(p => PartName(p), StringComparer.Ordinal)) {
+			string name = PartName(part);
+			string finalPath = Path.Combine(dataDir, name);
+			string partialPath = Path.Combine(dataDir, name + ".partial");
+			string? expected = string.IsNullOrWhiteSpace(part.Sha256) ? null : part.Sha256.ToLowerInvariant();
+			PartState? old = parts.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+			if (old != null && old.State == "done" && File.Exists(finalPath)) {
+				long length = new FileInfo(finalPath).Length;
+				bool sizeOk = part.Size <= 0 || length == part.Size;
+				string hash = old.Sha256 ?? await HashFileAsync(finalPath, ct);
+				if (sizeOk && expected != null && hash == expected) {
+					// File lama identik dengan versi baru: tetap dipakai, tidak perlu diunduh ulang.
+					old.Sha256 = hash;
+					old.ExpectedSha256 = expected;
+					old.Url = part.Url;
+					old.Size = part.Size > 0 ? part.Size : length;
+					adopted.Add(old);
+					continue;
+				}
+			}
+
+			bool sameHash = old != null && expected != null && old.ExpectedSha256 == expected;
+			if (File.Exists(finalPath)) File.Delete(finalPath);
+			if (!sameHash && File.Exists(partialPath)) File.Delete(partialPath); // partial versi lama tidak valid
+			long done = File.Exists(partialPath) ? new FileInfo(partialPath).Length : 0;
+			if (part.Size > 0 && done > part.Size) { File.Delete(partialPath); done = 0; }
+			adopted.Add(new PartState {
+				Name = name,
+				Url = part.Url,
+				FinalPath = finalPath,
+				PartialPath = partialPath,
+				ExpectedSha256 = expected,
+				Size = part.Size,
+				Done = done,
+				State = "pending"
+			});
+		}
+
+		// Volume yang hilang dari rilis baru (jumlah part berubah) tidak boleh tersisa.
+		foreach (PartState old in parts) {
+			if (adopted.Any(p => p.Name.Equals(old.Name, StringComparison.OrdinalIgnoreCase))) continue;
+			try { if (File.Exists(old.FinalPath)) File.Delete(old.FinalPath); } catch { }
+			try { if (File.Exists(old.PartialPath)) File.Delete(old.PartialPath); } catch { }
+		}
+
+		parts = adopted.ToArray();
+		baselineParts = remote.Parts;
+		SaveBaselineManifest();
+		DownloadCatalog.AdoptEntry(remote);
+		SetStatus("downloading", "GitHub update applied - resuming download with the new files...");
+	}
+
+	/// <summary>data.json awal: hash katalog yang dipakai job ini, complete:false sampai semua part selesai.</summary>
+	void SaveBaselineManifest() {
+		DocsManifestStore.Save(dataDir, new DocsManifest {
+			CatalogId = entry.Id,
+			Name = entry.Name,
+			UpdatedAtUtc = DateTime.UtcNow.ToString("O"),
+			Complete = false,
+			Parts = baselineParts.Select(p => new DocsManifestPart {
+				Name = PartName(p),
+				Size = p.Size,
+				Sha256 = p.Sha256 ?? string.Empty
+			}).ToList()
+		});
+	}
+
+	void FreezePartsForMaintenance() {
+		lock (gate) {
+			foreach (PartState part in parts)
+				if (part.State != "done") part.State = "pending";
+		}
+		Report(force: true);
+	}
+
+	static string PartName(DownloadPart part) => part.Url.Split('/').Last();
 
 	async Task DownloadPartWithRetryAsync(PartState part, CancellationToken ct) {
 		int attempt = 0;

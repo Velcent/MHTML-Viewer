@@ -24,6 +24,7 @@ internal sealed partial class WebView {
 		public DownloadProgress? Progress;
 		public string State = "queued";             // queued | downloading | paused
 		public string Message = string.Empty;
+		public string LastStatus = string.Empty; 
 	}
 	readonly Dictionary<string, DownloadJob> downloadJobs = new(StringComparer.OrdinalIgnoreCase);
 	readonly List<string> downloadQueue = new();    // FIFO catalog id
@@ -257,9 +258,17 @@ internal sealed partial class WebView {
 		job.Cts = cts;
 		job.State = "downloading";
 		job.Message = string.Empty;
+		job.LastStatus = string.Empty;
 		var progress = new Progress<DownloadProgress>(p => {
 			if (!ReferenceEquals(job.Cts, cts) || cts.IsCancellationRequested) return;
 			job.Progress = p;
+			if (p.Status != job.LastStatus) {
+				if (p.Status == "maintenance")
+					ObserveScriptFault(HomeToast("\"" + job.Entry.Name + "\" is under maintenance on GitHub. Download pending - it resumes automatically when the update completes.", false));
+				else if (job.LastStatus == "maintenance" && p.Status == "downloading")
+					ObserveScriptFault(HomeToast("GitHub update complete - \"" + job.Entry.Name + "\" resumes with the new files.", false));
+				job.LastStatus = p.Status;
+			}
 			ObserveScriptFault(PushJobsAsync());
 		});
 		await PushJobsAsync();
@@ -352,7 +361,7 @@ internal sealed partial class WebView {
 			if (State.Current.Docs.Any(d => string.Equals(d.CatalogId, entry.Id, StringComparison.OrdinalIgnoreCase))) continue;
 			string dir = Path.Combine(root, entry.Name);
 			if (!Directory.Exists(dir)) continue;
-			bool complete = DocsManifestStore.Load(dir) != null &&
+			bool complete = DocsManifestStore.Load(dir) is { Complete: true } &&
 				entry.Parts.All(p => File.Exists(Path.Combine(dir, p.Url.Split('/').Last())));
 			if (complete) continue;
 			long done = 0, total = 0;

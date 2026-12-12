@@ -10,13 +10,18 @@ internal sealed class DocsManifestPart {
 
 /// <summary>
 /// data.json written next to the downloaded data.7z(.001) parts.
-/// Stores per-part SHA-256 only. Update detection compares each catalog part hash
-/// with these: an update exists only when ALL of them differ.
+/// Written twice: a baseline (complete:false, expected catalog hashes) BEFORE the first byte
+/// downloads, and the final version (complete:true, measured hashes) after every part verifies.
+/// Update detection compares each catalog part hash with these: an update exists only when
+/// ALL of them differ. A baseline is never trusted as a source of verified file hashes.
 /// </summary>
 internal sealed class DocsManifest {
 	[JsonPropertyName("catalogId")] public string CatalogId { get; set; } = string.Empty;
 	[JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
 	[JsonPropertyName("updatedAtUtc")] public string UpdatedAtUtc { get; set; } = string.Empty;
+	/// <summary>false = baseline/in-progress; true = all parts downloaded and verified.
+	/// Default true so data.json written by older versions stays valid.</summary>
+	[JsonPropertyName("complete")] public bool Complete { get; set; } = true;
 	[JsonPropertyName("parts")] public List<DocsManifestPart> Parts { get; set; } = new();
 }
 
