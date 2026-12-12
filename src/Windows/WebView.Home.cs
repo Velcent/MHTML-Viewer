@@ -15,9 +15,19 @@ internal sealed partial class WebView {
 	string homeRoot = string.Empty;
 	string? pendingHomeToast;
 	bool pendingHomeToastIsError;
-	DocEntry? activeCollection;
-	CancellationTokenSource? downloadCts;
-	DownloadProgress? lastDownloadProgress;
+	DocEntry? activeCollection;sealed class DownloadJob {
+		public required DownloadCatalogEntry Entry;
+		public required string Root;
+		public bool UpdateMode;
+		public bool Deleting;
+		public CancellationTokenSource? Cts;        // non-null hanya saat aktif berjalan
+		public DownloadProgress? Progress;
+		public string State = "queued";             // queued | downloading | paused
+		public string Message = string.Empty;
+	}
+	readonly Dictionary<string, DownloadJob> downloadJobs = new(StringComparer.OrdinalIgnoreCase);
+	readonly List<string> downloadQueue = new();    // FIFO catalog id
+	string? activeDownloadId;
 
 	/// <summary>Shows the homepage and detaches any open collection.</summary>
 	public async Task ShowHomeAsync() {
@@ -59,15 +69,15 @@ internal sealed partial class WebView {
 	/// <summary>Called from ViewerNavigationCompleted when the homepage finished loading.</summary>
 	async Task OnHomeNavigatedAsync() {
 		RefreshDocsUpdates();
+		ScanIncompleteDownloads();
 		string cardsJson = BuildCardsJson();
 		string catalogJson = JsonSerializer.Serialize(DownloadCatalog.Entries, AppJsonContext.Default.ListDownloadCatalogEntry);
-		string jobJson = lastDownloadProgress == null
-			? "null"
-			: JsonSerializer.Serialize(lastDownloadProgress, AppJsonContext.Default.DownloadProgress);
+		string jobsJson = BuildJobsJson();
 		string metaJson = BuildMetaJson();
-		await viewerWeb!.ExecuteScriptAsync($"initHome({cardsJson}, {catalogJson}, {jobJson}, {metaJson});");
+		await viewerWeb!.ExecuteScriptAsync($"initHome({cardsJson}, {catalogJson}, {jobsJson}, {metaJson});");
 		homePageReady = true;
 		await DeliverHomeToastAsync();
+		await PushJobsAsync();
 	}
 
 	string BuildCardsJson() {
@@ -127,9 +137,21 @@ internal sealed partial class WebView {
 				await StartDownloadAsync(id);
 				break;
 			}
-			case "cancelDownload":
-				downloadCts?.Cancel();
+			case "pauseDownload": {
+				string id = msg.GetProperty("id").GetString() ?? string.Empty;
+				if (downloadJobs.TryGetValue(id, out DownloadJob? job)) job.Cts?.Cancel();
 				break;
+			}
+			case "resumeDownload": {
+				string id = msg.GetProperty("id").GetString() ?? string.Empty;
+				await ResumeDownloadAsync(id);
+				break;
+			}
+			case "deleteDownload": {
+				string id = msg.GetProperty("id").GetString() ?? string.Empty;
+				await DeleteDownloadJobAsync(id);
+				break;
+			}
 			case "deleteDoc": {
 				string id = msg.GetProperty("id").GetString() ?? string.Empty;
 				bool disk = msg.TryGetProperty("disk", out JsonElement diskElement) && diskElement.GetBoolean();
@@ -169,41 +191,99 @@ internal sealed partial class WebView {
 		await RefreshCardsAsync();
 	}
 
+	/// <summary>Request download: jalan langsung kalau idle, kalau tidak masuk antrean.
+	/// Request pada job paused = resume.</summary>
 	async Task StartDownloadAsync(string catalogId, bool updateMode = false) {
-		if (downloadCts != null) {
-			await HomeError("A download is already running.");
-			return;
-		}
 		DownloadCatalogEntry? entry = DownloadCatalog.Find(catalogId);
 		if (entry == null) return;
-		DocEntry? existing = State.Current.Docs.FirstOrDefault(d => string.Equals(d.CatalogId, entry.Id, StringComparison.OrdinalIgnoreCase));
-		if (existing != null && !updateMode) {
+		if (downloadJobs.TryGetValue(entry.Id, out DownloadJob? existing)) {
+			if (existing.State == "paused") {
+				existing.State = "queued";
+				existing.Message = string.Empty;
+				if (!downloadQueue.Contains(existing.Entry.Id)) downloadQueue.Add(existing.Entry.Id);
+				await PushJobsAsync();
+			}
+			await PumpDownloadQueueAsync();
+			return;
+		}
+		DocEntry? registered = State.Current.Docs.FirstOrDefault(d => string.Equals(d.CatalogId, entry.Id, StringComparison.OrdinalIgnoreCase));
+		if (registered != null && !updateMode) {
 			await HomeError("\"" + entry.Name + "\" is already in the list.");
 			return;
 		}
+		downloadJobs[entry.Id] = new DownloadJob {
+			Entry = entry,
+			Root = registered?.Root ?? Path.Combine(DocsRegistry.DownloadRoot, entry.Name),
+			UpdateMode = updateMode
+		};
+		downloadQueue.Add(entry.Id);
+		await PushJobsAsync();
+		await PumpDownloadQueueAsync();
+	}
 
-		string collectionRoot = existing?.Root ?? Path.Combine(DocsRegistry.DownloadRoot, entry.Name);
-		string? oldArchiveDir = existing?.ArchiveDir;
+	async Task ResumeDownloadAsync(string catalogId) {
+		if (!downloadJobs.TryGetValue(catalogId, out DownloadJob? job) || job.State != "paused") return;
+		job.State = "queued";
+		job.Message = string.Empty;
+		if (!downloadQueue.Contains(catalogId)) downloadQueue.Add(catalogId);
+		await PushJobsAsync();
+		await PumpDownloadQueueAsync();
+	}
+
+	async Task PumpDownloadQueueAsync() {
+		if (activeDownloadId != null) {
+			// Self-heal: kalau job "aktif" sudah tidak benar-benar berjalan, lepas kuncinya.
+			if (!downloadJobs.TryGetValue(activeDownloadId, out DownloadJob? active) || active.Cts == null)
+				activeDownloadId = null;
+			else
+				return;
+		}
+		while (downloadQueue.Count > 0) {
+			string id = downloadQueue[0];
+			downloadQueue.RemoveAt(0);
+			if (!downloadJobs.TryGetValue(id, out DownloadJob? job)) continue;
+			activeDownloadId = id;
+			ObserveScriptFault(RunDownloadJobAsync(job));
+			return;
+		}
+		await PushJobsAsync();
+	}
+
+	async Task RunDownloadJobAsync(DownloadJob job) {
 		using var cts = new CancellationTokenSource();
-		downloadCts = cts;
+		job.Cts = cts;
+		job.State = "downloading";
+		job.Message = string.Empty;
 		var progress = new Progress<DownloadProgress>(p => {
-			// Tolak laporan dari job lama, atau job yang sudah dibatalkan.
-			// Ini membunuh "ghost report" SetStatus("canceled") yang datang setelah downloadDone.
-			if (!ReferenceEquals(downloadCts, cts) || cts.IsCancellationRequested) return;
-			lastDownloadProgress = p;
-			ObserveScriptFault(PushDownloadAsync(p));
+			if (!ReferenceEquals(job.Cts, cts) || cts.IsCancellationRequested) return;
+			job.Progress = p;
+			ObserveScriptFault(PushJobsAsync());
 		});
+		await PushJobsAsync();
 
+		DocEntry? doc = null;
+		string? error = null;
 		try {
-			DocEntry doc = await DocsDownloader.RunAsync(entry, collectionRoot, progress, cts.Token, updateMode);
-			downloadCts = null;          // lepas kunci SEBELUM push apa pun ke UI
-			lastDownloadProgress = null;
+			doc = await DocsDownloader.RunAsync(job.Entry, job.Root, progress, cts.Token, job.UpdateMode);
+		} catch (OperationCanceledException) {
+			error = "paused";
+		} catch (Exception ex) {
+			error = ex.Message;
+		} finally {
+			job.Cts = null;
+			if (activeDownloadId == job.Entry.Id) activeDownloadId = null;
+		}
+
+		if (job.Deleting) {
+			DeleteJobFolder(job.Root, job.UpdateMode);
+		} else if (doc != null) {
+			DocEntry? existing = State.Current.Docs.FirstOrDefault(d => string.Equals(d.CatalogId, job.Entry.Id, StringComparison.OrdinalIgnoreCase));
 			if (existing != null) {
-				existing.Name = entry.Name;
+				string? oldArchiveDir = existing.ArchiveDir;
+				existing.Name = job.Entry.Name;
 				existing.ArchiveDir = doc.ArchiveDir;
-				if (oldArchiveDir != null &&
-					!oldArchiveDir.Equals(doc.ArchiveDir, StringComparison.OrdinalIgnoreCase) &&
-					IsPathInsideRoot(oldArchiveDir, collectionRoot) && Directory.Exists(oldArchiveDir)) {
+				if (oldArchiveDir != null && !oldArchiveDir.Equals(doc.ArchiveDir, StringComparison.OrdinalIgnoreCase) &&
+					IsPathInsideRoot(oldArchiveDir, job.Root) && Directory.Exists(oldArchiveDir)) {
 					try { Directory.Delete(oldArchiveDir, true); } catch { }
 				}
 				State.Save(State.Current);
@@ -211,35 +291,105 @@ internal sealed partial class WebView {
 				doc.Id = "user:" + Guid.NewGuid().ToString("N");
 				DocsRegistry.AddUser(doc);
 			}
+			downloadJobs.Remove(job.Entry.Id);
 			RefreshDocsUpdates();
-			await PushDownloadDoneAsync(entry.Name, null);
+			await PushDownloadDoneAsync(job.Entry.Name, null, job.Entry.Id);
 			await RefreshCardsAsync();
 			await PushMetaAsync();
-		} catch (OperationCanceledException) {
-			downloadCts = null;          // lepas kunci dulu, baru kabari UI
-			lastDownloadProgress = null;
-			await PushDownloadDoneAsync(entry.Name, "canceled");
+		} else {
+			job.State = "paused";
+			job.Message = error == "paused" ? "Paused. Partial files are kept for resume." : error ?? "Download failed.";
+			if (job.Progress != null) job.Progress = job.Progress with { Status = "paused", Speed = 0, Message = job.Message };
+			await PushDownloadDoneAsync(job.Entry.Name, error, job.Entry.Id);
+		}
+		await PushJobsAsync();
+		await PumpDownloadQueueAsync(); // pause/error/selesai -> antrean berikutnya otomatis jalan
+	}
+
+	async Task DeleteDownloadJobAsync(string catalogId) {
+		if (!downloadJobs.TryGetValue(catalogId, out DownloadJob? job)) return;
+		downloadQueue.Remove(catalogId);
+		downloadJobs.Remove(catalogId);
+		if (job.Cts != null) {
+			job.Deleting = true;
+			job.Cts.Cancel(); // folder dihapus setelah job benar-benar berhenti
+		} else {
+			DeleteJobFolder(job.Root, job.UpdateMode);
+		}
+		await PushJobsAsync();
+		await PumpDownloadQueueAsync();
+	}
+
+	void DeleteJobFolder(string root, bool partialsOnly) {
+		try {
+			string full = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
+			string dlRoot = Path.GetFullPath(DocsRegistry.DownloadRoot).TrimEnd(Path.DirectorySeparatorChar);
+			string parent = Path.GetFullPath(Path.GetDirectoryName(full) ?? string.Empty);
+			// Hanya folder job tepat satu level di bawah download root yang boleh disentuh.
+			if (!parent.Equals(dlRoot, StringComparison.OrdinalIgnoreCase)) return;
+			if (!Directory.Exists(full)) return;
+			if (partialsOnly) {
+				// job update milik koleksi terdaftar: hapus partial saja, file final tetap
+				foreach (string f in Directory.EnumerateFiles(full, "*.partial")) File.Delete(f);
+			} else {
+				DeleteDirectoryRecursive(full);
+			}
 		} catch (Exception ex) {
-			downloadCts = null;
-			lastDownloadProgress = null;
-			await PushDownloadDoneAsync(entry.Name, ex.Message);
-		} finally {
-			// Jangan menimpa CTS milik download baru yang mungkin sudah dimulai.
-			if (ReferenceEquals(downloadCts, cts)) downloadCts = null;
+			ObserveScriptFault(HomeError("Failed to delete download files: " + ex.Message));
 		}
 	}
 
-	async Task PushDownloadAsync(DownloadProgress progress) {
-		if (!isHomeVisible || viewerWeb == null || !homePageReady) return;
-		string json = JsonSerializer.Serialize(progress, AppJsonContext.Default.DownloadProgress);
-		await viewerWeb.ExecuteScriptAsync($"updateDownload({json});");
+	/// <summary>Folder download yang belum lengkap (partial/tanpa manifest) dijadikan card paused.</summary>
+	void ScanIncompleteDownloads() {
+		string root = DocsRegistry.DownloadRoot;
+		if (!Directory.Exists(root)) return;
+		foreach (DownloadCatalogEntry entry in DownloadCatalog.Entries) {
+			if (downloadJobs.ContainsKey(entry.Id)) continue;
+			if (State.Current.Docs.Any(d => string.Equals(d.CatalogId, entry.Id, StringComparison.OrdinalIgnoreCase))) continue;
+			string dir = Path.Combine(root, entry.Name);
+			if (!Directory.Exists(dir)) continue;
+			bool complete = DocsManifestStore.Load(dir) != null &&
+				entry.Parts.All(p => File.Exists(Path.Combine(dir, p.Url.Split('/').Last())));
+			if (complete) continue;
+			long done = 0, total = 0;
+			var parts = new List<DownloadPartProgress>();
+			foreach (DownloadPart p in entry.Parts) {
+				string name = p.Url.Split('/').Last();
+				string final = Path.Combine(dir, name);
+				long d = File.Exists(final) ? new FileInfo(final).Length
+					: File.Exists(final + ".partial") ? new FileInfo(final + ".partial").Length : 0;
+				done += d;
+				total += p.Size > 0 ? p.Size : d;
+				parts.Add(new DownloadPartProgress(name, p.Size, d, File.Exists(final) ? "done" : "pending"));
+			}
+			downloadJobs[entry.Id] = new DownloadJob {
+				Entry = entry, Root = dir, State = "paused",
+				Message = "Not finished yet. Resume to continue.",
+				Progress = new DownloadProgress(entry.Id, entry.Name, total, done, 0, "paused", "Not finished yet. Resume to continue.", parts)
+			};
+		}
 	}
 
-	async Task PushDownloadDoneAsync(string name, string? error) {
+	string BuildJobsJson() {
+		var list = new List<DownloadJobInfo>();
+		foreach (DownloadJob job in downloadJobs.Values) {
+			int pos = downloadQueue.IndexOf(job.Entry.Id);
+			list.Add(new DownloadJobInfo(job.Entry.Id, job.Entry.Name, job.State, pos + 1, job.Message, job.Progress));
+		}
+		return JsonSerializer.Serialize(list, AppJsonContext.Default.ListDownloadJobInfo);
+	}
+
+	async Task PushJobsAsync() {
+		if (!isHomeVisible || viewerWeb == null || !homePageReady) return;
+		try { await viewerWeb.ExecuteScriptAsync($"updateJobs({BuildJobsJson()});"); } catch { }
+	}
+
+	async Task PushDownloadDoneAsync(string name, string? error, string catalogId) {
 		if (!isHomeVisible || viewerWeb == null || !homePageReady) return;
 		string nameJson = JsonSerializer.Serialize(name, AppJsonContext.Default.String);
 		string errorJson = error == null ? "null" : JsonSerializer.Serialize(error, AppJsonContext.Default.String);
-		try { await viewerWeb.ExecuteScriptAsync($"downloadDone({nameJson}, {errorJson});"); } catch { }
+		string idJson = JsonSerializer.Serialize(catalogId, AppJsonContext.Default.String);
+		try { await viewerWeb.ExecuteScriptAsync($"downloadDone({nameJson}, {errorJson}, {idJson});"); } catch { }
 	}
 
 	async Task DeleteDocAsync(string id, bool deleteFromDisk) {

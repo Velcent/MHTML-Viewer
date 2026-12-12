@@ -51,6 +51,8 @@ internal sealed partial class WebView {
 			using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 			if (await DownloadCatalog.RefreshAsync(cts.Token)) {
 				RefreshDocsUpdates();
+				ScanIncompleteDownloads();
+				await PushJobsAsync();
 				await PushCatalogAsync();
 				await RefreshCardsAsync();
 				await PushMetaAsync();

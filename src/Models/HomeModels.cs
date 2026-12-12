@@ -45,6 +45,16 @@ internal sealed record DownloadProgress(
 	[property: JsonPropertyName("parts")] List<DownloadPartProgress> Parts
 );
 
+/// <summary>Snapshot satu job download (aktif/antre/paused) untuk homepage.</summary>
+internal sealed record DownloadJobInfo(
+	[property: JsonPropertyName("id")] string Id,            // catalog id
+	[property: JsonPropertyName("name")] string Name,
+	[property: JsonPropertyName("state")] string State,      // downloading | queued | paused
+	[property: JsonPropertyName("queuePos")] int QueuePos,   // 1-based; 0 = tidak mengantre
+	[property: JsonPropertyName("message")] string Message,
+	[property: JsonPropertyName("progress")] DownloadProgress? Progress
+);
+
 /// <summary>A downloaded collection whose catalog sha256 differs from its data.json.</summary>
 internal sealed record DocUpdateInfo(
 	[property: JsonPropertyName("docId")] string DocId,

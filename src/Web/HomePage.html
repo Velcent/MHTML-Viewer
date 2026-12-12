@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Homepage WebView: collection cards, Add Docs, downloads, updates, settings, delete confirm. -->
+<!-- Homepage WebView: collection cards, download job cards (radial progress), Add Docs, downloads, updates, settings, delete confirm. -->
 <html>
 
 <head>
@@ -22,6 +22,8 @@
 		.kind-archive .cardIcon { color: #4cafef; }
 		.kind-folder .cardIcon { color: #d8b45a; }
 		.kind-add .cardIcon { color: #9a9aa5; }
+		.kind-download .cardIcon svg { width: 54px; height: 54px; }
+		.kind-download .ringFg { transition: stroke-dashoffset .35s linear, stroke .2s ease; }
 		.cardName { font-size: 14px; font-weight: 600; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 		.cardSub { font-size: 11px; color: #9a9aa5; }
 		.cardUpdate { padding: 4px 12px; font-size: 11px; border-radius: 999px; background: #173a52; border: 1px solid #2b6d99; color: #bfe3ff; cursor: pointer; }
@@ -45,6 +47,8 @@
 		.btn.accent:hover:not(:disabled) { background: #1d4a68; }
 		.btn.danger { background: #5a2027; border-color: #8a3038; color: #ffd9de; }
 		.btn.danger:hover { background: #7a2830; }
+		.btn.icon { width: 40px; height: 32px; padding: 0; display: flex; align-items: center; justify-content: center; }
+		.btn.icon svg { width: 16px; height: 16px; }
 		.dlRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 4px; border-bottom: 1px solid #2c2c34; }
 		.dlRowName { font-size: 14px; font-weight: 600; }
 		.dlRowMeta { font-size: 12px; color: #9a9aa5; margin-top: 2px; }
@@ -74,6 +78,7 @@
 		#toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: 72vw; padding: 10px 16px; border-radius: 8px; font-size: 13px; z-index: 120; overflow-wrap: anywhere; }
 		#toast.ok { background: #1d3a2a; color: #b8f0cc; }
 		#toast.error { background: #5a2027; color: #ffd9de; }
+		#settingsBtn svg { width: 16px; height: 16px; }
 		::-webkit-scrollbar { width: 10px; }
 		::-webkit-scrollbar-thumb { background: #505564; border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
 	</style>
@@ -88,7 +93,9 @@
 			</div>
 			<div id="headerActions">
 				<button class="btn accent hidden" id="appUpdateBtn" onclick="send({type:'installUpdate'})"></button>
-				<button class="btn" id="settingsBtn" title="Settings" onclick="showPanel('panelSettings')">&#9881;</button>
+			<button class="btn icon" id="settingsBtn" title="Settings" onclick="showPanel('panelSettings')">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+			</button>
 			</div>
 		</div>
 		<div id="cards"></div>
@@ -125,8 +132,10 @@
 					<div id="dlParts"></div>
 				</div>
 				<div class="footer">
+					<button class="btn hidden" id="dlBack" onclick="showDownloadList()">&#8592; List</button>
 					<button class="btn" id="dlRefresh" onclick="send({type:'refreshCatalog'})">Refresh</button>
-					<button class="btn danger hidden" id="dlCancel" onclick="cancelDownload()">Cancel Download</button>
+					<button class="btn accent hidden" id="dlResume" onclick="resumeSelected()">Resume Download</button>
+					<button class="btn danger hidden" id="dlPause" onclick="pauseSelected()">Pause</button>
 					<button class="btn" id="dlClose" onclick="closePopup()">Close</button>
 				</div>
 			</div>
@@ -157,20 +166,25 @@
 		</div>
 	</div>
 
-	<div id="pill" class="hidden" onclick="showPanel('panelDownload')"></div>
+	<div id="pill" class="hidden" onclick="openActiveJob()"></div>
 	<div id="toast" class="hidden"></div>
 
 	<script>
-		// C# calls initHome/updateCards/updateDownload/downloadDone/homeToast/homeBusy/updateMeta.
+		// C# calls initHome/updateCards/updateCatalog/updateJobs/updateMeta/downloadDone/homeToast/homeBusy.
 		const host = chrome.webview;
 		let cards = [];
 		let catalog = [];
-		let job = null;
+		let jobs = [];
+		let cardsSig = "";
+		let listSig = "";
+		let detailJobId = null;
+		let partRows = {};
 		let meta = null;
 		let busy = false;
 		let deleteId = null;
+		let deleteJobId = null;
+		let selectedJobId = null;
 		let toastTimer = null;
-		let canceling = false;
 
 		const ICONS = {
 			add: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="19"/><path d="M24 15v18M15 24h18"/></svg>`,
@@ -179,21 +193,27 @@
 			local: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="12" width="36" height="24" rx="3"/><path d="M6 28h36"/><circle cx="13" cy="32" r="1.6"/><circle cx="19" cy="32" r="1.6"/></svg>`,
 			download: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M24 7v22M14 21l10 10 10-10"/><path d="M8 39h32"/></svg>`
 		};
+		const ICON_BTN = {
+			download: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>`,
+			resume: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>`,
+			pause: `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/></svg>`,
+			queued: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>`
+		};
 		document.getElementById("choiceLocalIcon").innerHTML = ICONS.local;
 		document.getElementById("choiceDownloadIcon").innerHTML = ICONS.download;
 
 		function send(msg) { host.postMessage(msg); }
 
-		function initHome(cardsData, catalogData, jobData, metaData) {
-			canceling = false;
+		function initHome(cardsData, catalogData, jobsData, metaData) {
 			cards = cardsData || [];
 			catalog = catalogData || [];
-			job = jobData || null;
+			jobs = jobsData || [];
 			meta = metaData || null;
+			selectedJobId = null;
 			homeBusy(false);
 			renderCards();
 			renderMeta();
-			if (job) showPanel("panelDownload"); else closePopup();
+			closePopup();
 		}
 
 		function updateCards(cardsData) {
@@ -205,6 +225,13 @@
 		function updateCatalog(catalogData) {
 			catalog = catalogData || [];
 			renderDownloadList();
+		}
+
+		function updateJobs(list) {
+			jobs = list || [];
+			renderCards();
+			if (!document.getElementById("panelDownload").classList.contains("hidden")) renderDownloadPanel();
+			renderPill();
 		}
 
 		function updateMeta(metaData) {
@@ -240,55 +267,125 @@
 			renderDownloadList();
 		}
 
+		function jobPercent(j) {
+			const p = j.progress;
+			return p && p.total > 0 ? Math.min(100, p.done * 100 / p.total) : 0;
+		}
+
+		function radialSvg() {
+			const C = (2 * Math.PI * 20).toFixed(2);
+			return `<svg viewBox="0 0 48 48">
+				<circle cx="24" cy="24" r="20" fill="none" stroke="#2a2a30" stroke-width="4"/>
+				<circle class="ringFg" cx="24" cy="24" r="20" fill="none" stroke="#4cafef" stroke-width="4" stroke-linecap="round"
+					stroke-dasharray="${C}" stroke-dashoffset="${C}" transform="rotate(-90 24 24)"/>
+				<text class="ringLabel" x="24" y="24" text-anchor="middle" dominant-baseline="central" fill="#4cafef" font-size="11" font-weight="600">0%</text>
+			</svg>`;
+		}
+
 		function renderCards() {
-			const wrap = document.getElementById("cards");
-			wrap.innerHTML = "";
-			for (const card of cards) {
-				const el = document.createElement("div");
-				el.className = "card kind-" + card.kind + (card.missing ? " missing" : "");
-				const icon = document.createElement("div");
-				icon.className = "cardIcon";
-				icon.innerHTML = ICONS[card.kind] || ICONS.folder;
-				const name = document.createElement("div");
-				name.className = "cardName";
-				name.textContent = card.name;
-				name.title = card.name;
-				const sub = document.createElement("div");
-				sub.className = "cardSub";
-				sub.textContent = card.kind === "add" ? "Local or Download"
-					: (card.kind === "archive" ? "Archive" : "Folder")
-					+ (card.source === "local" ? " \u00b7 Local" : card.source === "download" ? " \u00b7 Download" : "")
-					+ (card.missing ? " \u00b7 Missing" : "");
-				el.appendChild(icon); el.appendChild(name); el.appendChild(sub);
-				if (card.update) {
-					const up = document.createElement("button");
-					up.className = "cardUpdate";
-					up.textContent = "\u27f3 Update";
-					up.onclick = e => { e.stopPropagation(); showPanel("panelDownload"); send({ type: "updateDoc", id: card.id }); };
-					el.appendChild(up);
+			const sig = cards.map(c => [c.id, c.kind, c.missing, c.update, c.name].join(":")).join("|")
+				+ "#" + jobs.map(j => j.id).join("|");
+			if (sig !== cardsSig) {
+				cardsSig = sig;
+				const wrap = document.getElementById("cards");
+				wrap.innerHTML = "";
+				for (const card of cards) {
+					const el = document.createElement("div");
+					el.className = "card kind-" + card.kind + (card.missing ? " missing" : "");
+					const icon = document.createElement("div");
+					icon.className = "cardIcon";
+					icon.innerHTML = ICONS[card.kind] || ICONS.folder;
+					const name = document.createElement("div");
+					name.className = "cardName";
+					name.textContent = card.name;
+					name.title = card.name;
+					const sub = document.createElement("div");
+					sub.className = "cardSub";
+					sub.textContent = card.kind === "add" ? "Local or Download"
+						: (card.kind === "archive" ? "Archive" : "Folder")
+						+ (card.source === "local" ? " \u00b7 Local" : card.source === "download" ? " \u00b7 Download" : "")
+						+ (card.missing ? " \u00b7 Missing" : "");
+					el.appendChild(icon); el.appendChild(name); el.appendChild(sub);
+					if (card.update) {
+						const up = document.createElement("button");
+						up.className = "cardUpdate";
+						up.textContent = "\u27f3 Update";
+						up.onclick = e => { e.stopPropagation(); send({ type: "updateDoc", id: card.id }); };
+						el.appendChild(up);
+					}
+					if (!card.internal && card.kind !== "add") {
+						const del = document.createElement("button");
+						del.className = "cardDelete";
+						del.title = "Delete";
+						del.textContent = "\u2715";
+						del.onclick = e => { e.stopPropagation(); askDelete(card); };
+						el.appendChild(del);
+					}
+					el.onclick = () => {
+						if (busy) return;
+						if (card.kind === "add") { showPanel("panelAdd"); return; }
+						if (card.missing) { homeToast("\"" + card.name + "\" is missing on disk. Delete it or restore the folder.", true); return; }
+						send({ type: "openDoc", id: card.id });
+					};
+					wrap.appendChild(el);
 				}
-				if (!card.internal && card.kind !== "add") {
+				for (const j of jobs) {
+					const el = document.createElement("div");
+					el.className = "card kind-download";
+					el.dataset.jobId = j.id;
+					const icon = document.createElement("div");
+					icon.className = "cardIcon";
+					icon.innerHTML = radialSvg();
+					const name = document.createElement("div");
+					name.className = "cardName";
+					name.textContent = j.name;
+					name.title = j.name;
+					const sub = document.createElement("div");
+					sub.className = "cardSub";
 					const del = document.createElement("button");
 					del.className = "cardDelete";
-					del.title = "Delete";
+					del.title = "Delete download + files";
 					del.textContent = "\u2715";
-					del.onclick = e => { e.stopPropagation(); askDelete(card); };
-					el.appendChild(del);
+					del.onclick = e => { e.stopPropagation(); askDeleteJob(j); };
+					el.appendChild(icon); el.appendChild(name); el.appendChild(sub); el.appendChild(del);
+					el.onclick = () => { if (busy) return; selectedJobId = j.id; showPanel("panelDownload"); };
+					wrap.appendChild(el);
 				}
-				el.onclick = () => {
-					if (busy) return;
-					if (card.kind === "add") { showPanel("panelAdd"); return; }
-					if (card.missing) { homeToast("\"" + card.name + "\" is missing on disk. Delete it or restore the folder.", true); return; }
-					send({ type: "openDoc", id: card.id });
-				};
-				wrap.appendChild(el);
 			}
+			updateJobCards();
+		}
+
+		function updateJobCards() {
+			const C = 2 * Math.PI * 20;
+			document.querySelectorAll(".card[data-job-id]").forEach(el => {
+				const j = jobs.find(x => x.id === el.dataset.jobId);
+				if (!j) return;
+				const pct = jobPercent(j);
+				const color = j.state === "downloading" ? "#4cafef" : j.state === "paused" ? "#f0c36d" : "#9a9aa5";
+				const ring = el.querySelector(".ringFg");
+				ring.style.strokeDashoffset = (C * (1 - Math.min(100, pct) / 100)).toFixed(2);
+				ring.setAttribute("stroke", color);
+				const label = el.querySelector(".ringLabel");
+				label.textContent = j.state === "queued" ? "#" + j.queuePos : Math.round(pct) + "%";
+				label.setAttribute("fill", color);
+				el.querySelector(".cardSub").textContent =
+					j.state === "downloading" ? "Downloading \u00b7 " + pct.toFixed(0) + "%"
+					: j.state === "queued" ? "Queued #" + j.queuePos
+					: "Paused \u00b7 " + pct.toFixed(0) + "%";
+			});
 		}
 
 		function chooseLocal() { closePopup(); send({ type: "addLocal" }); }
-		function chooseDownload() { renderDownloadList(); showPanel("panelDownload"); }
+		// Add Docs -> Download: SELALU tampilkan Download List Docs, walau ada yang sedang download.
+		function chooseDownload() { selectedJobId = null; showPanel("panelDownload"); }
 
 		function renderDownloadList() {
+			const sig = catalog.map(e => e.id + ":" + e.parts.reduce((s, p) => s + (p.size || 0), 0)).join("|")
+				+ "#" + jobs.map(j => j.id + ":" + j.state + ":" + j.queuePos).join("|")
+				+ "#" + cards.map(c => c.catalogId || "").join("|")
+				+ "#" + (meta ? meta.docUpdates.map(u => u.catalogId).join("|") : "");
+			if (sig === listSig) return;
+			listSig = sig;
 			const list = document.getElementById("downloadList");
 			list.innerHTML = "";
 			for (const entry of catalog) {
@@ -298,22 +395,34 @@
 				const nm = document.createElement("div"); nm.className = "dlRowName"; nm.textContent = entry.name;
 				const metaEl = document.createElement("div"); metaEl.className = "dlRowMeta";
 				const total = entry.parts.reduce((s, p) => s + (p.size || 0), 0);
-				metaEl.textContent = entry.parts.length + " parts" + (total ? " \u00b7 " + formatBytes(total) : "");
+				const j = jobs.find(x => x.id === entry.id);
+				metaEl.textContent = entry.parts.length + " parts" + (total ? " \u00b7 " + formatBytes(total) : "")
+					+ (j ? " \u00b7 " + (j.state === "queued" ? "Queued #" + j.queuePos : j.state === "downloading" ? "Downloading" : "Paused") : "");
 				info.appendChild(nm); info.appendChild(metaEl);
 				const btn = document.createElement("button");
-				btn.className = "btn accent";
+				btn.className = "btn icon";
 				const upd = meta ? meta.docUpdates.find(u => u.catalogId === entry.id) : null;
 				const added = cards.some(c => c.catalogId === entry.id);
-				if (upd) {
-					btn.textContent = "Update";
-					btn.disabled = !!job || canceling;
+				if (j && j.state === "downloading") {
+					btn.classList.add("danger");
+					btn.innerHTML = ICON_BTN.pause; btn.title = "Pause";
+					btn.onclick = () => send({ type: "pauseDownload", id: entry.id });
+				} else if (j && j.state === "paused") {
+					btn.classList.add("accent");
+					btn.innerHTML = ICON_BTN.resume; btn.title = "Resume";
+					btn.onclick = () => send({ type: "startDownload", id: entry.id });
+				} else if (j) {
+					btn.innerHTML = ICON_BTN.queued; btn.title = "Queued #" + j.queuePos; btn.disabled = true;
+				} else if (upd) {
+					btn.classList.add("accent");
+					btn.innerHTML = ICON_BTN.download; btn.title = "Update";
 					btn.onclick = () => send({ type: "updateDoc", id: upd.docId });
 				} else if (added) {
-					btn.textContent = "Added \u2713";
-					btn.disabled = true;
+					btn.className = "btn";
+					btn.textContent = "Added \u2713"; btn.disabled = true;
 				} else {
-					btn.textContent = "Download";
-					btn.disabled = !!job || canceling;
+					btn.classList.add("accent");
+					btn.innerHTML = ICON_BTN.download; btn.title = "Download";
 					btn.onclick = () => send({ type: "startDownload", id: entry.id });
 				}
 				row.appendChild(info); row.appendChild(btn);
@@ -322,89 +431,117 @@
 			if (!catalog.length) list.innerHTML = '<p class="muted">No downloads configured.</p>';
 		}
 
-		function updateDownload(j) {
-			if (canceling) return; // buang update yang masih in-flight setelah cancel
-			job = j;
-			renderJob();
+		function showDownloadList() { selectedJobId = null; renderDownloadPanel(); }
+		function pauseSelected() { if (selectedJobId) send({ type: "pauseDownload", id: selectedJobId }); }
+		function resumeSelected() { if (selectedJobId) send({ type: "startDownload", id: selectedJobId }); }
+
+		function renderDownloadPanel() {
+			if (selectedJobId && !jobs.some(j => j.id === selectedJobId)) selectedJobId = null;
+			const j = jobs.find(x => x.id === selectedJobId) || null;
+			document.getElementById("downloadList").classList.toggle("hidden", !!j);
+			document.getElementById("downloadProgress").classList.toggle("hidden", !j);
+			document.getElementById("dlBack").classList.toggle("hidden", !j);
+			document.getElementById("dlRefresh").classList.toggle("hidden", !!j);
+			document.getElementById("dlPause").classList.toggle("hidden", !j || j.state !== "downloading");
+			document.getElementById("dlResume").classList.toggle("hidden", !j || j.state !== "paused");
+			if (j) renderJobDetail(j); else { detailJobId = null; renderDownloadList(); }
 		}
 
-		function renderJob() {
-			const listEl = document.getElementById("downloadList");
-			const progEl = document.getElementById("downloadProgress");
-			const cancelBtn = document.getElementById("dlCancel");
-			const pill = document.getElementById("pill");
-			if (!job) {
-				listEl.classList.remove("hidden");
-				progEl.classList.add("hidden");
-				cancelBtn.classList.add("hidden");
-				pill.classList.add("hidden");
-				renderDownloadList();
-				return;
-			}
-			listEl.classList.add("hidden");
-			progEl.classList.remove("hidden");
-			cancelBtn.classList.remove("hidden");
-			const pct = job.total > 0 ? Math.min(100, job.done * 100 / job.total) : 0;
-			document.getElementById("dlName").textContent = job.name;
+		function renderJobDetail(j) {
+			const p = j.progress;
+			const total = p ? p.total : 0, done = p ? p.done : 0;
+			const pct = total > 0 ? Math.min(100, done * 100 / total) : 0;
+			document.getElementById("dlName").textContent = j.name;
 			document.getElementById("dlBar").style.width = pct.toFixed(1) + "%";
-			let stats = pct.toFixed(1) + "%  \u00b7  " + formatBytes(job.done) + " / " + formatBytes(job.total);
-			if (job.speed > 0 && job.status === "downloading") {
-				stats += "  \u00b7  " + formatBytes(job.speed) + "/s";
-				stats += "  \u00b7  ETA " + formatEta(Math.max(0, Math.round((job.total - job.done) / job.speed)));
+			let stats = pct.toFixed(1) + "%  \u00b7  " + formatBytes(done) + " / " + formatBytes(total);
+			if (p && p.speed > 0 && j.state === "downloading") {
+				stats += "  \u00b7  " + formatBytes(p.speed) + "/s";
+				stats += "  \u00b7  ETA " + formatEta(Math.max(0, Math.round((total - done) / p.speed)));
 			}
 			document.getElementById("dlStats").textContent = stats;
 			const statusEl = document.getElementById("dlStatus");
-			statusEl.textContent = job.message || (job.status === "downloading" ? "Downloading..." : job.status);
-			statusEl.className = (job.status === "retrying" || job.status === "waiting") ? "warn" : "muted";
+			let status = j.message || (p ? p.message : "");
+			if (j.state === "queued") status = "Queued (#" + j.queuePos + ") - waiting for the active download.";
+			else if (j.state === "downloading" && !status) status = "Downloading...";
+			statusEl.textContent = status;
+			statusEl.className = (p && (p.status === "retrying" || p.status === "waiting")) ? "warn" : "muted";
 			const partsEl = document.getElementById("dlParts");
-			partsEl.innerHTML = "";
-			for (const p of job.parts) {
-				const row = document.createElement("div"); row.className = "partRow";
-				const nm = document.createElement("span"); nm.textContent = p.name;
-				const bar = document.createElement("div"); bar.className = "partBar";
-				const fill = document.createElement("div"); fill.className = "partFill";
-				const pp = p.size > 0 ? Math.min(100, p.done * 100 / p.size) : (p.state === "done" ? 100 : 0);
-				fill.style.width = pp.toFixed(1) + "%";
-				if (p.state === "done") fill.classList.add("done");
-				bar.appendChild(fill);
-				const st = document.createElement("span"); st.className = "partState";
-				st.textContent = p.state === "done" ? "\u2713" : p.state === "error" ? "retry" : pp.toFixed(0) + "%";
-				row.appendChild(nm); row.appendChild(bar); row.appendChild(st);
-				partsEl.appendChild(row);
+			const count = p ? p.parts.length : 0;
+			if (detailJobId !== j.id || partsEl.childElementCount !== count) {
+				detailJobId = j.id;
+				partRows = {};
+				partsEl.innerHTML = "";
+				if (p) for (const part of p.parts) {
+					const row = document.createElement("div"); row.className = "partRow";
+					const nm = document.createElement("span"); nm.textContent = part.name;
+					const bar = document.createElement("div"); bar.className = "partBar";
+					const fill = document.createElement("div"); fill.className = "partFill";
+					bar.appendChild(fill);
+					const st = document.createElement("span"); st.className = "partState";
+					row.appendChild(nm); row.appendChild(bar); row.appendChild(st);
+					partsEl.appendChild(row);
+					partRows[part.name] = { fill, st };
+				}
 			}
-			pill.textContent = "\u2b07 " + job.name + " \u00b7 " + pct.toFixed(0) + "%";
+			if (!p) return;
+			for (const part of p.parts) {
+				const r = partRows[part.name];
+				if (!r) continue;
+				const pp = part.size > 0 ? Math.min(100, part.done * 100 / part.size) : (part.state === "done" ? 100 : 0);
+				r.fill.style.width = pp.toFixed(1) + "%";
+				r.fill.classList.toggle("done", part.state === "done");
+				r.st.textContent = part.state === "done" ? "\u2713" : part.state === "error" ? "retry" : pp.toFixed(0) + "%";
+			}
+		}
+
+		function renderPill() {
+			const pill = document.getElementById("pill");
+			const active = jobs.find(j => j.state === "downloading");
+			if (!active) { pill.classList.add("hidden"); return; }
+			pill.textContent = "\u2b07 " + active.name + " \u00b7 " + jobPercent(active).toFixed(0) + "%";
 			pill.classList.toggle("hidden", !document.getElementById("overlay").classList.contains("hidden"));
 		}
 
-		function cancelDownload() {
-			canceling = true;
-			send({ type: "cancelDownload" });
-			job = null;
-			renderJob();   // sembunyikan progress, tombol cancel, dan pill mini
-			closePopup();  // tutup modal "Download Docs" (pill tetap hidden karena job = null)
+		function openActiveJob() {
+			const active = jobs.find(j => j.state === "downloading") || jobs[0];
+			if (!active) return;
+			selectedJobId = active.id;
+			showPanel("panelDownload");
 		}
 
-		function downloadDone(name, error) {
-			canceling = false;
-			job = null;
-			renderJob();
-			if (error === "canceled") {
-				homeToast("Download canceled. Partial files are kept, so it can resume later.", false);
-				closePopup(); // <-- tambahan: tutup modal juga saat cancel
-			}
+		function downloadDone(name, error, id) {
+			if (error === "paused") homeToast("\"" + name + "\" paused. Partial files are kept for resume.", false);
 			else if (error) homeToast("Download failed: " + error, true);
-			else { homeToast("\"" + name + "\" downloaded and added to the list.", false); closePopup(); }
+			else {
+				homeToast("\"" + name + "\" downloaded and added to the list.", false);
+				if (selectedJobId === id) { selectedJobId = null; closePopup(); }
+			}
 		}
 
 		function askDelete(card) {
-			deleteId = card.id;
+			deleteId = card.id; deleteJobId = null;
+			document.getElementById("diskLabel").classList.remove("hidden");
 			document.getElementById("deleteText").textContent = "Remove \"" + card.name + "\" from the list?";
 			document.getElementById("deleteDisk").checked = false;
 			document.getElementById("diskWarn").classList.add("hidden");
 			showPanel("panelDelete");
 		}
 
+		function askDeleteJob(j) {
+			deleteJobId = j.id; deleteId = null;
+			document.getElementById("deleteText").textContent = "Delete \"" + j.name + "\" download and remove its files from disk?";
+			document.getElementById("diskLabel").classList.add("hidden"); // job selalu hapus disk
+			document.getElementById("diskWarn").classList.remove("hidden");
+			showPanel("panelDelete");
+		}
+
 		function confirmDelete() {
+			if (deleteJobId) {
+				send({ type: "deleteDownload", id: deleteJobId });
+				deleteJobId = null;
+				closePopup();
+				return;
+			}
 			if (!deleteId) return;
 			send({ type: "deleteDoc", id: deleteId, disk: document.getElementById("deleteDisk").checked });
 			deleteId = null;
@@ -416,14 +553,14 @@
 			document.querySelectorAll(".panel").forEach(p => p.classList.add("hidden"));
 			document.getElementById(id).classList.remove("hidden");
 			document.getElementById("pill").classList.add("hidden");
-			if (id === "panelDownload") renderJob();
+			if (id === "panelDownload") renderDownloadPanel();
 			if (id === "panelSettings") renderMeta();
 		}
 
 		function closePopup() {
 			document.getElementById("overlay").classList.add("hidden");
 			document.querySelectorAll(".panel").forEach(p => p.classList.add("hidden"));
-			document.getElementById("pill").classList.toggle("hidden", !job);
+			renderPill();
 		}
 
 		function homeBusy(on) {

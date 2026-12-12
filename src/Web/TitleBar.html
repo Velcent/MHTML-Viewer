@@ -74,6 +74,8 @@
 			background: #333;
 		}
 
+		.btn svg { width: 16px; height: 16px; display: block; }
+
 		.close:hover {
 			background: #e81123;
 		}
@@ -156,10 +158,18 @@
 		</div>
 
 		<div class="controls">
-			<div class="btn" onclick="goHome()" title="Home">⌂</div>
-			<div class="btn" onclick="min()">—</div>
-			<div class="btn" id="maxBtn" onclick="toggleMax()">⬜</div>
-			<div class="btn close" onclick="closeApp()">✕</div>
+			<div class="btn" onclick="goHome()" title="Home">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></svg>
+			</div>
+			<div class="btn" onclick="min()" title="Minimize">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg>
+			</div>
+			<div class="btn" id="maxBtn" onclick="toggleMax()" title="Maximize">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5.5" y="5.5" width="13" height="13" rx="1.5"/></svg>
+			</div>
+			<div class="btn close" onclick="closeApp()" title="Close">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+			</div>
 		</div>
 
 	</div>
@@ -249,8 +259,13 @@
 			document.getElementById("appIcon").src = src;
 		}
 
+		const SVG_MAX = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5.5" y="5.5" width="13" height="13" rx="1.5"/></svg>`;
+		const SVG_RESTORE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><rect x="8.5" y="8.5" width="10" height="10" rx="1.5"/><path d="M5.5 15.5V7A1.5 1.5 0 0 1 7 5.5h8.5"/></svg>`;
+
 		function setMaximized(isMax) {
-			document.getElementById("maxBtn").innerText = isMax ? "❐" : "⬜";
+			const b = document.getElementById("maxBtn");
+			b.innerHTML = isMax ? SVG_RESTORE : SVG_MAX;
+			b.title = isMax ? "Restore" : "Maximize";
 		}
 
 		function showLoading(t) {

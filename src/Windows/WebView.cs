@@ -665,7 +665,9 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 			case "addLocal":
 			case "refreshCatalog":
 			case "startDownload":
-			case "cancelDownload":
+			case "pauseDownload":
+			case "resumeDownload":
+			case "deleteDownload":
 			case "deleteDoc":
 			case "checkUpdate":
 			case "installUpdate":
@@ -1440,7 +1442,7 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 	/// Releases WebView2 controllers and unmanaged Win32 resources owned by this shell.
 	/// </summary>
 	public void Dispose() {
-		downloadCts?.Cancel();
+		foreach (DownloadJob job in downloadJobs.Values) job.Cts?.Cancel();
 		appUpdateCts?.Cancel();
 		viewerController?.Close();
 		navController?.Close();

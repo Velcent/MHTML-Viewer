@@ -13,6 +13,7 @@ using System.Text.Json.Serialization;
 [JsonSerializable(typeof(List<HomeCard>))]
 [JsonSerializable(typeof(List<DownloadCatalogEntry>))]
 [JsonSerializable(typeof(DownloadProgress))]
+[JsonSerializable(typeof(List<DownloadJobInfo>))]
 [JsonSerializable(typeof(HomeMeta))]
 [JsonSerializable(typeof(DocsManifest))]
 internal sealed partial class AppJsonContext : JsonSerializerContext {
