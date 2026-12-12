@@ -20,7 +20,10 @@ internal sealed partial class WebView {
 	string appUpdateStatus = "";
 	CancellationTokenSource? appUpdateCts;
 	List<DocUpdateInfo> docUpdates = new();
-	const int MaxAutoInstallAttempts = 2;   // lintas-restart: 2x gagal → stop, jangan loop
+	string? pendingUpdateMsi;
+	string? pendingUpdateVersion;
+	bool UpdateReady => pendingUpdateMsi != null && File.Exists(pendingUpdateMsi);
+	const int MaxAutoInstallAttempts = 3;
 
 	static string CurrentAppVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "0.0.0.0";
 
@@ -53,12 +56,14 @@ internal sealed partial class WebView {
 			}
 			case "checkUpdate": await CheckForUpdatesAsync(manual: true); break;
 			case "installUpdate":
-				State.Current.UpdateBlockedVersion = null; // klik manual = boleh coba lagi
-				State.Current.UpdatePending = null;
-				State.Save(State.Current);
 				await InstallAppUpdateAsync(auto: false);
 				break;
-			case "cancelUpdate": appUpdateCts?.Cancel(); break;
+			case "restartUpdate":
+				RestartAndInstallUpdate();
+				break;
+			case "cancelUpdate":
+				appUpdateCts?.Cancel();
+				break;
 			case "openReleases":
 				Process.Start(new ProcessStartInfo { FileName = AppUpdateService.ManualDownloadUrl, UseShellExecute = true });
 				break;
@@ -154,7 +159,8 @@ internal sealed partial class WebView {
 
 	async Task PushMetaAsync() {
 		if (!isHomeVisible || viewerWeb == null || !homePageReady) return;
-		try { await viewerWeb.ExecuteScriptAsync($"updateMeta({BuildMetaJson()});"); } catch { }
+		string readyJson = UpdateReady ? "true" : "false";
+		try { await viewerWeb.ExecuteScriptAsync($"updateMeta({BuildMetaJson()}, {readyJson});"); } catch { }
 	}
 
 	internal async Task CheckForUpdatesAsync(bool manual) {
@@ -170,6 +176,12 @@ internal sealed partial class WebView {
 		} finally {
 			isCheckingUpdate = false;
 		}
+		// Paket yang sudah didownload tidak berlaku kalau versi tersedia berubah.
+		if (pendingUpdateVersion != null && !string.Equals(pendingUpdateVersion, appUpdate?.Version, StringComparison.Ordinal)) {
+			try { if (pendingUpdateMsi != null) File.Delete(pendingUpdateMsi); } catch { }
+			pendingUpdateMsi = null;
+			pendingUpdateVersion = null;
+		}
 		RefreshDocsUpdates();
 		await PushMetaAsync();
 		await RefreshCardsAsync();
@@ -181,6 +193,7 @@ internal sealed partial class WebView {
 
 	async Task InstallAppUpdateAsync(bool auto) {
 		if (appUpdate == null || isDownloadingUpdate) return;
+		if (!auto && UpdateReady) { RestartAndInstallUpdate(); return; }
 		if (auto && string.Equals(State.Current.UpdateBlockedVersion, appUpdate.Version, StringComparison.OrdinalIgnoreCase)) return;
 
 		UpdateAttempt? prev = State.Current.UpdatePending;
@@ -222,8 +235,14 @@ internal sealed partial class WebView {
 
 			appUpdateStatus = $"Installing to {installDir}...";
 			await PushMetaAsync();
-			AppUpdateService.LaunchInstaller(msiPath, silent: auto, installDir: installDir, sameVersionInstalled: sameVersion);
-			PostWin32Message(handle, WmCloseMessage, IntPtr.Zero, IntPtr.Zero);
+			if (auto) {
+				AppUpdateService.LaunchInstaller(msiPath, silent: auto, installDir: installDir, sameVersionInstalled: sameVersion);
+				PostWin32Message(handle, WmCloseMessage, IntPtr.Zero, IntPtr.Zero);
+			} else {
+				pendingUpdateMsi = msiPath;
+				pendingUpdateVersion = appUpdate.Version;
+				await HomeToast("Update v" + appUpdate.Version + " downloaded. Click Restart to install.", false);
+			}
 		}
 		catch (OperationCanceledException) { appUpdateStatus = "Canceled."; }
 		catch (Exception ex) { appUpdateStatus = ex.Message; await HomeError("Update failed: " + ex.Message); }
@@ -233,5 +252,26 @@ internal sealed partial class WebView {
 			appUpdateCts = null;
 			await PushMetaAsync();
 		}
+	}
+
+	/// <summary>Install silent tanpa input user, lalu nyalakan lagi app setelah MSI selesai.</summary>
+	void RestartAndInstallUpdate() {
+		if (pendingUpdateMsi == null || !File.Exists(pendingUpdateMsi)) {
+			pendingUpdateMsi = null;
+			pendingUpdateVersion = null;
+			ObserveScriptFault(HomeError("Update package is missing. Click Update to download it again."));
+			ObserveScriptFault(PushMetaAsync());
+			return;
+		}
+		string exePath = Environment.ProcessPath!;
+		var psi = new ProcessStartInfo {
+			FileName = "cmd.exe",
+			// cmd menunggu msiexec selesai dulu, baru start exe versi baru.
+			Arguments = "/c msiexec /i \"" + pendingUpdateMsi + "\" /qn /norestart & start \"\" \"" + exePath + "\"",
+			UseShellExecute = false,
+			CreateNoWindow = true
+		};
+		Process.Start(psi);
+		PostWin32Message(handle, WmCloseMessage, IntPtr.Zero, IntPtr.Zero);
 	}
 }

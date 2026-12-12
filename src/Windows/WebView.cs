@@ -671,9 +671,10 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 			case "deleteDoc":
 			case "checkUpdate":
 			case "installUpdate":
+			case "restartUpdate":
 			case "cancelUpdate":
-			case "openReleases":
 			case "setAutoInstall":
+			case "openReleases":
 			case "updateDoc":
 				try { await HandleHomeMessageAsync(type!, json.RootElement); }
 				catch (Exception ex) { await HomeError(ex.Message); }

@@ -80,6 +80,7 @@ internal sealed partial class WebView {
 		homePageReady = true;
 		await DeliverHomeToastAsync();
 		await PushJobsAsync();
+		await PushMetaAsync();
 	}
 
 	string BuildCardsJson() {

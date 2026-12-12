@@ -178,6 +178,7 @@
 	<script>
 		// C# calls initHome/updateCards/updateCatalog/updateJobs/updateMeta/downloadDone/homeToast/homeBusy.
 		const host = chrome.webview;
+		let updateReady = false;
 		let cards = [];
 		let catalog = [];
 		let jobs = [];
@@ -240,22 +241,33 @@
 			renderPill();
 		}
 
-		function updateMeta(metaData) {
+		function updateMeta(metaData, ready) {
 			meta = metaData || null;
+			updateReady = !!ready;
 			renderMeta();
 		}
 
 		function renderMeta() {
 			const ub = document.getElementById("appUpdateBtn");
 			const cb2 = document.getElementById("appUpdateCancelBtn");
-			if (meta && meta.updateProgress >= 0) {
+			const downloading = !!(meta && meta.updateProgress >= 0);
+			if (downloading) {
 				ub.classList.remove("hidden"); ub.disabled = true;
 				ub.textContent = "Updating... " + Math.round(meta.updateProgress * 100) + "%";
 				ub.title = meta.updateStatus || "";
+				ub.onclick = null;
 				cb2.classList.remove("hidden");
+			} else if (meta && meta.updateVersion && updateReady) {
+				ub.classList.remove("hidden"); ub.disabled = false;
+				ub.textContent = "\u27f3 Restart to update";
+				ub.title = "Install v" + meta.updateVersion + " silently and restart";
+				ub.onclick = () => send({ type: "restartUpdate" });
+				cb2.classList.add("hidden");
 			} else if (meta && meta.updateVersion) {
 				ub.classList.remove("hidden"); ub.disabled = false;
 				ub.textContent = "\u2b06 Update to v" + meta.updateVersion;
+				ub.title = "";
+				ub.onclick = () => send({ type: "installUpdate" });
 				cb2.classList.add("hidden");
 			} else {
 				ub.classList.add("hidden"); cb2.classList.add("hidden");
@@ -268,12 +280,21 @@
 			cb.textContent = meta && meta.checking ? "Checking..." : "Check for updates";
 			const ib = document.getElementById("installNowBtn");
 			ib.classList.toggle("hidden", !(meta && meta.updateVersion));
-			ib.disabled = !!(meta && meta.updateProgress >= 0);
+			ib.disabled = downloading;
+			if (updateReady && meta && meta.updateVersion) {
+				ib.textContent = "\u27f3 Restart & install";
+				ib.onclick = () => send({ type: "restartUpdate" });
+			} else {
+				ib.textContent = "Install update";
+				ib.onclick = () => send({ type: "installUpdate" });
+			}
 			document.getElementById("settingsStatus").textContent = !meta ? ""
-				: meta.updateProgress >= 0 ? (meta.updateStatus || "Downloading...")
+				: downloading ? (meta.updateStatus || "Downloading...")
 				: meta.checking ? "Checking for updates..."
-				: meta.updateVersion ? "Update available: v" + meta.updateVersion
-					+ (meta.updateBlocked ? " (auto-update diblokir: gagal dipasang berulang)" : (meta.autoInstall ? " (auto install on)" : ""))
+				: meta.updateVersion ? (updateReady
+					? "Update ready: v" + meta.updateVersion + " \u2014 restart to install."
+					: "Update available: v" + meta.updateVersion
+						+ (meta.updateBlocked ? " (auto-update diblokir: gagal dipasang berulang)" : (meta.autoInstall ? " (auto install on)" : "")))
 				: "You are up to date.";
 			renderDownloadList();
 		}
