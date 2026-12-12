@@ -6,14 +6,14 @@
 	<meta charset="utf-8">
 	<style>
 		* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #5a5f6b transparent; }
-		body { margin: 0; min-height: 100vh; background: #17171a; color: #e8e8ec; font-family: Segoe UI; user-select: none; }
+		body { margin: 0; min-height: 100vh; background: #17171a; color: #e8e8ec; font-family: Segoe UI; user-select: none; display: flex; flex-direction: column; }
 		.hidden { display: none !important; }
-		#page { max-width: 1040px; margin: 0 auto; padding: 42px 36px 80px; }
+		#page { width: 100%; max-width: 1040px; margin: 0 auto; padding: 42px 36px 80px; flex: 1; display: flex; flex-direction: column; }
 		#header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 		#header h1 { margin: 0 0 4px; font-size: 24px; font-weight: 600; }
 		#header p { margin: 0 0 28px; color: #9a9aa5; font-size: 13px; }
 		#headerActions { display: flex; gap: 10px; flex: 0 0 auto; }
-		#cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
+		#cards { display: grid; grid-template-columns: repeat(auto-fit, 180px); justify-content: center; align-content: center; gap: 16px; flex: 1; }
 		.card { position: relative; background: #232329; border: 1px solid #303038; border-radius: 12px; padding: 26px 16px 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: pointer; min-height: 152px; transition: border-color .15s, transform .15s, background .15s; }
 		.card:hover { border-color: #4cafef; background: #26262e; transform: translateY(-2px); }
 		.card.add { border-style: dashed; }
@@ -439,7 +439,7 @@
 			if (!catalog.length) list.innerHTML = '<p class="muted">No downloads configured.</p>';
 		}
 
-		function showDownloadList() { selectedJobId = null; renderDownloadPanel(); }
+		function showDownloadList() { selectedJobId = null; renderDownloadPanel(); send({ type: "refreshCatalog", silent: true }); }
 		function pauseSelected() { if (selectedJobId) send({ type: "pauseDownload", id: selectedJobId }); }
 		function resumeSelected() { if (selectedJobId) send({ type: "startDownload", id: selectedJobId }); }
 
@@ -561,7 +561,7 @@
 			document.querySelectorAll(".panel").forEach(p => p.classList.add("hidden"));
 			document.getElementById(id).classList.remove("hidden");
 			document.getElementById("pill").classList.add("hidden");
-			if (id === "panelDownload") renderDownloadPanel();
+			if (id === "panelDownload") { renderDownloadPanel(); send({ type: "refreshCatalog", silent: true }); }
 			if (id === "panelSettings") renderMeta();
 		}
 

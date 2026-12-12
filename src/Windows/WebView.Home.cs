@@ -372,6 +372,15 @@ internal sealed partial class WebView {
 		}
 	}
 
+	/// <summary>Katalog baru dari GitHub: job yang ada ikut memakai entry terbaru (size/hash baru).
+	/// Job yang sedang berjalan mengambil entry baru saat Pause lalu Resume.</summary>
+	void RebindDownloadJobEntries() {
+		foreach (DownloadJob job in downloadJobs.Values) {
+			DownloadCatalogEntry? fresh = DownloadCatalog.Find(job.Entry.Id);
+			if (fresh != null) job.Entry = fresh;
+		}
+	}
+
 	string BuildJobsJson() {
 		var list = new List<DownloadJobInfo>();
 		foreach (DownloadJob job in downloadJobs.Values) {

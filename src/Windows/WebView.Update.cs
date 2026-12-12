@@ -46,7 +46,11 @@ internal sealed partial class WebView {
 
 	internal async Task HandleUpdateMessageAsync(string type, JsonElement msg) {
 		switch (type) {
-			case "refreshCatalog": await RefreshDownloadCatalogAsync(manual: true); break;
+			case "refreshCatalog": {
+				bool silent = msg.TryGetProperty("silent", out JsonElement silentEl) && silentEl.GetBoolean();
+				await RefreshDownloadCatalogAsync(manual: !silent);
+				break;
+			}
 			case "checkUpdate": await CheckForUpdatesAsync(manual: true); break;
 			case "installUpdate":
 				State.Current.UpdateBlockedVersion = null; // klik manual = boleh coba lagi
@@ -76,6 +80,7 @@ internal sealed partial class WebView {
 		try {
 			using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 			if (await DownloadCatalog.RefreshAsync(cts.Token)) {
+				RebindDownloadJobEntries();
 				RefreshDocsUpdates();
 				ScanIncompleteDownloads();
 				await PushJobsAsync();
