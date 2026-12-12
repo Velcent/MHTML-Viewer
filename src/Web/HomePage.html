@@ -24,6 +24,9 @@
 		.kind-add .cardIcon { color: #9a9aa5; }
 		.kind-download .cardIcon svg { width: 54px; height: 54px; }
 		.kind-download .ringFg { transition: stroke-dashoffset .35s linear, stroke .2s ease; }
+		.card.updating { border-color: #2b6d99; }
+		.card.updating .cardIcon svg { width: 54px; height: 54px; }
+		.card.updating .ringFg { transition: stroke-dashoffset .35s linear, stroke .2s ease; }
 		.cardName { font-size: 14px; font-weight: 600; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 		.cardSub { font-size: 11px; color: #9a9aa5; }
 		.cardUpdate { padding: 4px 12px; font-size: 11px; border-radius: 999px; background: #173a52; border: 1px solid #2b6d99; color: #bfe3ff; cursor: pointer; }
@@ -298,22 +301,31 @@
 				const wrap = document.getElementById("cards");
 				wrap.innerHTML = "";
 				for (const card of cards) {
+					// Job update untuk koleksi ini: pakai card yang sudah ada, bukan card baru.
+					const job = card.catalogId ? jobs.find(j => j.id === card.catalogId) : null;
 					const el = document.createElement("div");
-					el.className = "card kind-" + card.kind + (card.missing ? " missing" : "");
+					el.className = "card kind-" + card.kind + (card.missing ? " missing" : "") + (job ? " updating" : "");
+					if (job) el.dataset.jobId = job.id;
 					const icon = document.createElement("div");
 					icon.className = "cardIcon";
-					icon.innerHTML = ICONS[card.kind] || ICONS.folder;
+					icon.innerHTML = job ? radialSvg() : (ICONS[card.kind] || ICONS.folder);
 					const name = document.createElement("div");
 					name.className = "cardName";
 					name.textContent = card.name;
 					name.title = card.name;
 					const sub = document.createElement("div");
 					sub.className = "cardSub";
-					sub.textContent = card.kind === "add" ? "Local or Download"
+					sub.textContent = job ? "Updating\u2026" : card.kind === "add" ? "Local or Download"
 						: (card.kind === "archive" ? "Archive" : "Folder")
 						+ (card.source === "local" ? " \u00b7 Local" : card.source === "download" ? " \u00b7 Download" : "")
 						+ (card.missing ? " \u00b7 Missing" : "");
 					el.appendChild(icon); el.appendChild(name); el.appendChild(sub);
+					if (job) {
+						el.title = "Update in progress \u2014 click for details";
+						el.onclick = () => { if (busy) return; selectedJobId = job.id; showPanel("panelDownload"); };
+						wrap.appendChild(el);
+						continue;
+					}
 					if (card.update) {
 						const up = document.createElement("button");
 						up.className = "cardUpdate";
@@ -338,6 +350,7 @@
 					wrap.appendChild(el);
 				}
 				for (const j of jobs) {
+					if (cards.some(c => c.catalogId === j.id)) continue; // sudah tampil di card koleksinya
 					const el = document.createElement("div");
 					el.className = "card kind-download";
 					el.dataset.jobId = j.id;
@@ -376,8 +389,9 @@
 				const label = el.querySelector(".ringLabel");
 				label.textContent = j.state === "queued" ? "#" + j.queuePos : Math.round(pct) + "%";
 				label.setAttribute("fill", color);
+				const verb = el.classList.contains("updating") ? "Updating" : "Downloading";
 				el.querySelector(".cardSub").textContent =
-					j.state === "downloading" ? "Downloading \u00b7 " + pct.toFixed(0) + "%"
+					j.state === "downloading" ? verb + " \u00b7 " + pct.toFixed(0) + "%"
 					: j.state === "queued" ? "Queued #" + j.queuePos
 					: "Paused \u00b7 " + pct.toFixed(0) + "%";
 			});
@@ -517,11 +531,11 @@
 			showPanel("panelDownload");
 		}
 
-		function downloadDone(name, error, id) {
+		function downloadDone(name, error, id, updateMode) {
 			if (error === "paused") homeToast("\"" + name + "\" paused. Partial files are kept for resume.", false);
 			else if (error) homeToast("Download failed: " + error, true);
 			else {
-				homeToast("\"" + name + "\" downloaded and added to the list.", false);
+				homeToast(updateMode ? "\"" + name + "\" updated to the latest version." : "\"" + name + "\" downloaded and added to the list.", false);
 				if (selectedJobId === id) { selectedJobId = null; closePopup(); }
 			}
 		}

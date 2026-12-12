@@ -295,14 +295,15 @@ internal sealed partial class WebView {
 			}
 			downloadJobs.Remove(job.Entry.Id);
 			RefreshDocsUpdates();
-			await PushDownloadDoneAsync(job.Entry.Name, null, job.Entry.Id);
+			await PushJobsAsync();
+			await PushDownloadDoneAsync(job.Entry.Name, null, job.Entry.Id, job.UpdateMode);
 			await RefreshCardsAsync();
 			await PushMetaAsync();
 		} else {
 			job.State = "paused";
 			job.Message = error == "paused" ? "Paused. Partial files are kept for resume." : error ?? "Download failed.";
 			if (job.Progress != null) job.Progress = job.Progress with { Status = "paused", Speed = 0, Message = job.Message };
-			await PushDownloadDoneAsync(job.Entry.Name, error, job.Entry.Id);
+			await PushDownloadDoneAsync(job.Entry.Name, error, job.Entry.Id, job.UpdateMode);
 		}
 		await PushJobsAsync();
 		await PumpDownloadQueueAsync(); // pause/error/selesai -> antrean berikutnya otomatis jalan
@@ -395,12 +396,13 @@ internal sealed partial class WebView {
 		try { await viewerWeb.ExecuteScriptAsync($"updateJobs({BuildJobsJson()});"); } catch { }
 	}
 
-	async Task PushDownloadDoneAsync(string name, string? error, string catalogId) {
+	async Task PushDownloadDoneAsync(string name, string? error, string catalogId, bool updateMode) {
 		if (!isHomeVisible || viewerWeb == null || !homePageReady) return;
 		string nameJson = JsonSerializer.Serialize(name, AppJsonContext.Default.String);
 		string errorJson = error == null ? "null" : JsonSerializer.Serialize(error, AppJsonContext.Default.String);
 		string idJson = JsonSerializer.Serialize(catalogId, AppJsonContext.Default.String);
-		try { await viewerWeb.ExecuteScriptAsync($"downloadDone({nameJson}, {errorJson}, {idJson});"); } catch { }
+		string updateJson = updateMode ? "true" : "false";
+		try { await viewerWeb.ExecuteScriptAsync($"downloadDone({nameJson}, {errorJson}, {idJson}, {updateJson});"); } catch { }
 	}
 
 	async Task DeleteDocAsync(string id, bool deleteFromDisk) {
