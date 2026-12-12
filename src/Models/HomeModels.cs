@@ -19,11 +19,13 @@ internal sealed record DownloadPart(
 	[property: JsonPropertyName("sha256")] string? Sha256
 );
 
-/// <summary>One named collection in the built-in download list.</summary>
+/// <summary>One named collection in the built-in download list.
+/// Maintenance = ada file MAINTENANCE di release yang sama dengan data.7z(.001).</summary>
 internal sealed record DownloadCatalogEntry(
 	[property: JsonPropertyName("id")] string Id,
 	[property: JsonPropertyName("name")] string Name,
-	[property: JsonPropertyName("parts")] List<DownloadPart> Parts
+	[property: JsonPropertyName("parts")] List<DownloadPart> Parts,
+	[property: JsonPropertyName("maintenance")] bool Maintenance = false
 );
 
 internal sealed record DownloadPartProgress(

@@ -118,6 +118,7 @@ internal sealed partial class WebView {
 			if (doc.CatalogId == null) continue;
 			DownloadCatalogEntry? entry = DownloadCatalog.Find(doc.CatalogId);
 			if (entry == null) continue;
+			if (entry.Maintenance) continue;
 			DocsManifest? manifest = DocsManifestStore.Load(doc.ArchiveDir ?? doc.Root);
 			if (manifest == null || manifest.Parts.Count == 0 || !manifest.Complete) continue;
 

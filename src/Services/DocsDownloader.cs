@@ -8,21 +8,24 @@ using System.Security.Cryptography;
 /// resume with HTTP Range after any error, and keep retrying while the internet is reachable.
 /// SHA-256 is computed while bytes stream in; parts are verified against catalog hashes and
 /// renamed to final names only when size+hash check out.
-/// data.json is saved BEFORE the first byte downloads (baseline = initial catalog hashes,
-/// complete:false) and rewritten with measured hashes once everything finishes (complete:true).
-/// While downloading, the GitHub release is polled: when any part hash changes (docs update /
-/// maintenance in progress), all workers stop and the job waits until EVERY hash has changed
-/// (or the release stops changing), then the new data.json baseline is saved and the download
-/// resumes automatically with the new files.
+///
+/// Aturan maintenance (file MAINTENANCE di release, sebelah data.7z(.001)):
+/// 1. File MAINTENANCE ada  -> job langsung ditandai "maintenance", worker berhenti,
+///    TANPA cek hash per file di GitHub.
+/// 2. File MAINTENANCE hilang -> baru cek hash GitHub vs hash di data.json:
+///    - tidak ada hash yang berubah -> tidak redownload, langsung lanjut;
+///    - SEMUA hash berubah -> data.json baseline diperbarui dulu, semua file lama
+///      (final + partial) dibuang, download dari awal.
+/// data.json ditulis dua kali: baseline (complete:false, hash katalog) SEBELUM byte pertama,
+/// lalu final (complete:true, hash terukur) setelah semua part terverifikasi.
 /// </summary>
 internal sealed class DocsDownloader {
 	const int MaxParallelParts = 2;
 	const int BufferBytes = 1024 * 1024;
 	const int IdleTimeoutMs = 30_000;
 	const int ReportIntervalMs = 300;
-	const int CatalogPollMs = 30_000;      // interval cek hash release GitHub saat download
-	const int StablePollsToAccept = 8;     // ~4 menit: rilis lengkap & diam = update selesai
-	const int FrozenPollsFallback = 40;    // ~20 menit: rilis diam total = pakai kondisi terakhir (anti-hang)
+	const int CatalogPollMs = 5_000;
+	const int FrozenPollsFallback = 240;
 
 	internal static readonly HttpClient Http = CreateClient();
 
@@ -34,8 +37,8 @@ internal sealed class DocsDownloader {
 	readonly object gate = new();
 	readonly Stopwatch clock = Stopwatch.StartNew();
 	PartState[] parts;
-	List<DownloadPart> baselineParts;      // hash awal yang tercatat di data.json baseline
-	readonly bool hashWatchEnabled;
+	List<DownloadPart> baselineParts;
+	bool hashWatchEnabled;
 	long lastReportAt;
 	long lastSpeedAt;
 	long lastSpeedBytes;
@@ -63,8 +66,12 @@ internal sealed class DocsDownloader {
 		this.progress = progress;
 		this.updateMode = updateMode;
 		existingManifest = DocsManifestStore.Load(dataDir);
-		baselineParts = entry.Parts;
-		hashWatchEnabled = entry.Parts.Count > 0 && entry.Parts.All(p => !string.IsNullOrWhiteSpace(p.Sha256));
+		// Pembanding hash GitHub = hash yang ada di data.json (kalau ada), bukan snapshot katalog.
+		baselineParts = existingManifest is { Parts.Count: > 0 }
+			? existingManifest.Parts.Select(p => new DownloadPart(
+				p.Name, p.Size, string.IsNullOrEmpty(p.Sha256) ? null : p.Sha256)).ToList()
+			: entry.Parts;
+		hashWatchEnabled = baselineParts.Count > 0 && baselineParts.All(p => !string.IsNullOrWhiteSpace(p.Sha256));
 		parts = BuildParts(entry.Parts);
 	}
 
@@ -90,8 +97,17 @@ internal sealed class DocsDownloader {
 		string dataDir = collectionRoot; // volumes live directly in download/<name>/
 		Directory.CreateDirectory(dataDir);
 		var downloader = new DocsDownloader(entry, dataDir, progress, updateMode);
+
+		if (entry.Maintenance) {
+			await downloader.WaitForMaintenanceEndAsync(ct);
+		} else {
+			downloader.ApplyStartRules();
+		}
+		if (downloader.parts.Length == 0)
+			throw new IOException("Release " + entry.Id + " has no data parts to download.");
+
 		await downloader.InitializeAsync(ct);
-		downloader.SaveBaselineManifest(); // data.json awal: hash pembanding selama download
+		downloader.SaveBaselineManifest();
 		downloader.Report(force: true);
 
 		try {
@@ -104,12 +120,10 @@ internal sealed class DocsDownloader {
 					await downloader.WaitForMaintenanceEndAsync(ct);
 					continue;
 				}
-				// Semua part selesai: satu cek terakhir, siapa tahu rilis berubah tepat di akhir.
-				DownloadCatalogEntry? remote = downloader.hashWatchEnabled
-					? await DownloadCatalog.FetchEntryAsync(entry.Id, ct)
-					: null;
-				if (remote != null && downloader.CompareWithBaseline(remote.Parts) != RemoteChangeState.Unchanged) {
-					await downloader.WaitForMaintenanceEndAsync(ct, remote);
+				// Semua part selesai: cek terakhir, siapa tahu MAINTENANCE muncul tepat di akhir.
+				bool? maint = await DownloadCatalog.IsMaintenancePresentAsync(entry.Id, ct);
+				if (maint == true) {
+					await downloader.WaitForMaintenanceEndAsync(ct);
 					continue;
 				}
 				break;
@@ -145,6 +159,42 @@ internal sealed class DocsDownloader {
 			Source = "download",
 			CatalogId = entry.Id
 		};
+	}
+
+	/// <summary>
+	/// Cek awal (tanpa maintenance): hash GitHub vs hash data.json.
+	/// Semua hash berubah -> buang semua file lama, download dari awal dengan baseline baru.
+	/// Tidak ada yang berubah (atau belum semua) -> lanjut tanpa redownload.
+	/// </summary>
+	void ApplyStartRules() {
+		if (existingManifest is not { Parts.Count: > 0 }) return; // download baru: tidak ada pembanding
+		bool anyComparable = false;
+		bool allDifferent = true;
+		foreach (DownloadPart part in entry.Parts) {
+			if (string.IsNullOrWhiteSpace(part.Sha256)) continue;
+			DocsManifestPart? local = existingManifest.Parts.FirstOrDefault(p =>
+				p.Name.Equals(PartName(part), StringComparison.OrdinalIgnoreCase));
+			anyComparable = true;
+			if (local != null && !string.IsNullOrEmpty(local.Sha256) &&
+				local.Sha256.Equals(part.Sha256, StringComparison.OrdinalIgnoreCase)) {
+				allDifferent = false; // satu hash saja masih sama = bukan update
+				break;
+			}
+		}
+		if (anyComparable && allDifferent) {
+			ResetAllParts();
+			baselineParts = entry.Parts; // data.json baseline baru ditulis sebelum byte pertama
+		}
+	}
+
+	void ResetAllParts() {
+		foreach (PartState part in parts) {
+			try { if (File.Exists(part.FinalPath)) File.Delete(part.FinalPath); } catch { }
+			try { if (File.Exists(part.PartialPath)) File.Delete(part.PartialPath); } catch { }
+			part.Done = 0;
+			part.Sha256 = null;
+			part.State = "pending";
+		}
 	}
 
 	static HttpClient CreateClient() {
@@ -234,7 +284,7 @@ internal sealed class DocsDownloader {
 	async Task<bool> DownloadAllPartsAsync(CancellationToken ct) {
 		using var runCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		using var watchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-		Task watcher = hashWatchEnabled ? WatchReleaseAsync(watchCts.Token, runCts) : Task.CompletedTask;
+		Task watcher = WatchReleaseAsync(watchCts.Token, runCts);
 		try {
 			await Parallel.ForEachAsync(
 				parts.Where(p => p.State != "done"),
@@ -250,20 +300,19 @@ internal sealed class DocsDownloader {
 		}
 	}
 
-	/// <summary>Poll rilis GitHub selama download; satu hash berubah = cancel worker (maintenance).</summary>
+	/// <summary>Poll file MAINTENANCE via HEAD (bukan API). Hanya file itu yang memicu maintenance.</summary>
 	async Task WatchReleaseAsync(CancellationToken watchCt, CancellationTokenSource runCts) {
 		while (!watchCt.IsCancellationRequested) {
 			await Task.Delay(CatalogPollMs, watchCt);
-			DownloadCatalogEntry? remote = await DownloadCatalog.FetchEntryAsync(entry.Id, watchCt);
-			if (remote == null) continue; // offline/API error: jangan ubah state
-			if (CompareWithBaseline(remote.Parts) == RemoteChangeState.Unchanged) continue;
-			SetStatus("maintenance", "Docs are being updated on GitHub (maintenance). Download pending - it resumes automatically when the update completes.");
+			bool? present = await DownloadCatalog.IsMaintenancePresentAsync(entry.Id, watchCt);
+			if (present != true) continue; // false / null: download jalan terus
+			SetStatus("maintenance", "Under maintenance. Download pending - it resumes automatically when maintenance ends.");
 			runCts.Cancel();
 			return;
 		}
 	}
 
-	/// <summary>Bandingkan hash rilis GitHub dengan hash awal di baseline data.json.</summary>
+	/// <summary>Bandingkan hash rilis GitHub dengan hash yang tercatat di data.json (baseline).</summary>
 	RemoteChangeState CompareWithBaseline(List<DownloadPart> remoteParts) {
 		if (!hashWatchEnabled || remoteParts.Count == 0) return RemoteChangeState.Unchanged;
 		bool allDigests = remoteParts.All(p => !string.IsNullOrWhiteSpace(p.Sha256));
@@ -274,115 +323,123 @@ internal sealed class DocsDownloader {
 				PartName(b).Equals(PartName(r), StringComparison.OrdinalIgnoreCase));
 			return local != null && string.Equals(local.Sha256, r.Sha256, StringComparison.OrdinalIgnoreCase);
 		});
-		if (!allDigests || !allNamesPresent) return RemoteChangeState.InProgress; // upload masih berjalan
+		if (!allDigests || !allNamesPresent) return RemoteChangeState.InProgress; // publikasi belum lengkap
 		if (matched == remoteParts.Count && remoteParts.Count == baselineParts.Count) return RemoteChangeState.Unchanged;
 		if (matched == 0) return RemoteChangeState.Changed; // semua hash sudah berubah
 		return RemoteChangeState.InProgress;                // baru sebagian yang berubah
 	}
 
 	/// <summary>
-	/// Tunggu update GitHub selesai: semua hash part harus berubah dari baseline.
-	/// Kalau rilis berhenti berubah cukup lama (upload parsial/stall), terima kondisi terakhir
-	/// supaya download tidak menggantung selamanya. Setelah itu baseline data.json baru disimpan
-	/// dan part yang hash-nya berubah otomatis diunduh ulang oleh loop utama.
+	/// Fase 1: tunggu file MAINTENANCE hilang (HEAD tiap 5 detik, tanpa cek hash).
+	/// Fase 2: setelah hilang, baru cek hash GitHub vs data.json (API + ETag).
+	///         Semua hash berubah -> AdoptRemote (data.json baru + download dari awal).
+	///         Tidak ada yang berubah -> lanjut tanpa redownload.
+	/// Rate limit / offline ditangani dengan backoff dan pesan yang benar, tidak stuck.
 	/// </summary>
-	async Task WaitForMaintenanceEndAsync(CancellationToken ct, DownloadCatalogEntry? firstRemote = null) {
-		SetStatus("maintenance", "Docs are being updated on GitHub (maintenance). Download pending - waiting for the update to complete...");
+	async Task WaitForMaintenanceEndAsync(CancellationToken ct) {
+		SetStatus("maintenance", "Docs are under maintenance. Waiting for maintenance to end...");
 		string? lastSignature = null;
-		int stablePolls = 0;
-		DownloadCatalogEntry? remote = firstRemote;
+		int frozenPolls = 0;
+		int backoffMs = CatalogPollMs;
+		bool maintenanceCleared = false;
+
 		while (true) {
 			ct.ThrowIfCancellationRequested();
-			remote ??= await DownloadCatalog.FetchEntryAsync(entry.Id, ct);
-			if (remote == null) {
-				SetStatus("maintenance", "Maintenance: cannot reach GitHub - waiting for the connection...");
-			} else {
-				string signature = string.Join("|", remote.Parts.Select(p => PartName(p) + ":" + (p.Sha256 ?? p.Size.ToString())));
-				stablePolls = signature == lastSignature ? stablePolls + 1 : 0;
-				lastSignature = signature;
 
-				RemoteChangeState verdict = CompareWithBaseline(remote.Parts);
-				if (verdict == RemoteChangeState.Unchanged) {
-					// False alarm (digest baru muncul / rilis dikembalikan): lanjut dengan file lama.
-					SetStatus("downloading", "GitHub files unchanged - resuming...");
-					return;
+			// ---- Fase 1: keberadaan file MAINTENANCE (HEAD, tanpa API) ----
+			if (!maintenanceCleared) {
+				bool? present = await DownloadCatalog.IsMaintenancePresentAsync(entry.Id, ct);
+				if (present == true) {
+					SetStatus("maintenance", "Data are under maintenance. Waiting...");
+					await Task.Delay(CatalogPollMs, ct);
+					continue;
 				}
-				bool releaseComplete = remote.Parts.Count > 0
-					&& remote.Parts.All(p => !string.IsNullOrWhiteSpace(p.Sha256))
-					&& baselineParts.All(b => remote.Parts.Any(r => PartName(r).Equals(PartName(b), StringComparison.OrdinalIgnoreCase)));
-				if (verdict == RemoteChangeState.Changed
-					|| (releaseComplete && stablePolls >= StablePollsToAccept)
-					|| stablePolls >= FrozenPollsFallback) {
-					await AdoptRemoteAsync(remote, ct);
-					return;
+				if (present == null) {
+					SetStatus("maintenance", "Cannot reach GitHub - retrying...");
+					await Task.Delay(CatalogPollMs, ct);
+					continue;
 				}
-				int changed = remote.Parts.Count(r => {
-					DownloadPart? local = baselineParts.FirstOrDefault(b =>
-						PartName(b).Equals(PartName(r), StringComparison.OrdinalIgnoreCase));
-					return local == null || !string.Equals(local.Sha256, r.Sha256, StringComparison.OrdinalIgnoreCase);
-				});
-				SetStatus("maintenance", $"Maintenance on GitHub: {changed}/{remote.Parts.Count} parts updated - waiting for the rest...");
+				maintenanceCleared = true;
+				SetStatus("maintenance", "Checking GitHub hashes vs data.json...");
 			}
+
+			// ---- Fase 2: cek hash (API + ETag). TIDAK boleh mengunci download. ----
+			CatalogFetchResult result = await DownloadCatalog.FetchEntryAsync(entry.Id, ct);
+			DownloadCatalogEntry? remote = result.Entry;
+			bool usable = result.Status == CatalogFetchStatus.Ok && remote != null && remote.Parts.Count > 0;
+
+			if (!usable) {
+				// API rate-limited / offline / belum ada data: pakai katalog terakhir, lanjut download.
+				DownloadCatalogEntry? fallback = DownloadCatalog.Find(entry.Id) ?? entry;
+				if (fallback.Parts.Count > 0) {
+					SetStatus("downloading", result.Status == CatalogFetchStatus.RateLimited
+						? "GitHub API rate limited - continuing with the last known catalog; each part is still hash-verified."
+						: "GitHub metadata unavailable - continuing with the last known catalog.");
+					ResolveWithCatalog(fallback);
+					return;
+				}
+				// Benar-benar belum punya katalog: backoff singkat (cap 60s), bukan menunggu reset penuh.
+				int waitMs = result.Status == CatalogFetchStatus.RateLimited
+					? Math.Min(result.RetryAfterSeconds * 1000, 60_000)
+					: backoffMs;
+				SetStatus("maintenance", $"Waiting for GitHub metadata - retrying in {waitMs / 1000}s...");
+				await Task.Delay(waitMs, ct);
+				backoffMs = Math.Min(backoffMs * 2, 60_000);
+				continue;
+			}
+			backoffMs = CatalogPollMs;
+
+			if (remote!.Maintenance) {
+				maintenanceCleared = false;
+				lastSignature = null;
+				frozenPolls = 0;
+				continue;
+			}
+			if (baselineParts.Count == 0) { AdoptRemote(remote); return; }
+
+			string signature = string.Join("|", remote.Parts.Select(p => PartName(p) + ":" + (p.Sha256 ?? p.Size.ToString())));
+			frozenPolls = signature == lastSignature ? frozenPolls + 1 : 0;
+			lastSignature = signature;
+
+			bool releaseComplete = remote.Parts.All(p => !string.IsNullOrWhiteSpace(p.Sha256))
+				&& baselineParts.All(b => remote.Parts.Any(r => PartName(r).Equals(PartName(b), StringComparison.OrdinalIgnoreCase)));
+			if (releaseComplete || frozenPolls >= FrozenPollsFallback) {
+				ResolveWithCatalog(remote);
+				return;
+			}
+			SetStatus("maintenance", "Maintenance ended - waiting for GitHub to finish publishing the data files/hashes...");
 			await Task.Delay(CatalogPollMs, ct);
-			remote = null;
 		}
 	}
 
-	/// <summary>Update selesai: pakai hash baru, buang file versi lama, simpan baseline data.json baru.</summary>
-	async Task AdoptRemoteAsync(DownloadCatalogEntry remote, CancellationToken ct) {
-		SetStatus("verifying", "GitHub update complete - applying new hashes...");
-		var adopted = new List<PartState>();
-		foreach (DownloadPart part in remote.Parts.OrderBy(p => PartName(p), StringComparer.Ordinal)) {
-			string name = PartName(part);
-			string finalPath = Path.Combine(dataDir, name);
-			string partialPath = Path.Combine(dataDir, name + ".partial");
-			string? expected = string.IsNullOrWhiteSpace(part.Sha256) ? null : part.Sha256.ToLowerInvariant();
-			PartState? old = parts.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-
-			if (old != null && old.State == "done" && File.Exists(finalPath)) {
-				long length = new FileInfo(finalPath).Length;
-				bool sizeOk = part.Size <= 0 || length == part.Size;
-				string hash = old.Sha256 ?? await HashFileAsync(finalPath, ct);
-				if (sizeOk && expected != null && hash == expected) {
-					// File lama identik dengan versi baru: tetap dipakai, tidak perlu diunduh ulang.
-					old.Sha256 = hash;
-					old.ExpectedSha256 = expected;
-					old.Url = part.Url;
-					old.Size = part.Size > 0 ? part.Size : length;
-					adopted.Add(old);
-					continue;
-				}
-			}
-
-			bool sameHash = old != null && expected != null && old.ExpectedSha256 == expected;
-			if (File.Exists(finalPath)) File.Delete(finalPath);
-			if (!sameHash && File.Exists(partialPath)) File.Delete(partialPath); // partial versi lama tidak valid
-			long done = File.Exists(partialPath) ? new FileInfo(partialPath).Length : 0;
-			if (part.Size > 0 && done > part.Size) { File.Delete(partialPath); done = 0; }
-			adopted.Add(new PartState {
-				Name = name,
-				Url = part.Url,
-				FinalPath = finalPath,
-				PartialPath = partialPath,
-				ExpectedSha256 = expected,
-				Size = part.Size,
-				Done = done,
-				State = "pending"
-			});
+	/// <summary>Putuskan pakai katalog ini: semua hash berubah -> download dari awal; selain itu lanjut tanpa redownload.</summary>
+	void ResolveWithCatalog(DownloadCatalogEntry remote) {
+		if (baselineParts.Count == 0) { AdoptRemote(remote); return; }
+		bool releaseComplete = remote.Parts.All(p => !string.IsNullOrWhiteSpace(p.Sha256))
+			&& baselineParts.All(b => remote.Parts.Any(r => PartName(r).Equals(PartName(b), StringComparison.OrdinalIgnoreCase)));
+		if (releaseComplete && CompareWithBaseline(remote.Parts) == RemoteChangeState.Changed) {
+			AdoptRemote(remote);
+			return;
 		}
+		SetStatus("downloading", "Maintenance ended - GitHub hashes unchanged, resuming...");
+	}
 
-		// Volume yang hilang dari rilis baru (jumlah part berubah) tidak boleh tersisa.
+	/// <summary>
+	/// Semua hash berubah: buang SEMUA file versi lama (final + partial), tulis data.json
+	/// baseline baru SEBELUM download, lalu unduh dari awal dengan part rilis terbaru.
+	/// </summary>
+	void AdoptRemote(DownloadCatalogEntry remote) {
+		SetStatus("verifying", "Maintenance ended - all hashes changed. Updating data.json and restarting the download...");
 		foreach (PartState old in parts) {
-			if (adopted.Any(p => p.Name.Equals(old.Name, StringComparison.OrdinalIgnoreCase))) continue;
 			try { if (File.Exists(old.FinalPath)) File.Delete(old.FinalPath); } catch { }
 			try { if (File.Exists(old.PartialPath)) File.Delete(old.PartialPath); } catch { }
 		}
-
-		parts = adopted.ToArray();
+		parts = BuildParts(remote.Parts.OrderBy(p => PartName(p), StringComparer.Ordinal).ToList());
 		baselineParts = remote.Parts;
+		hashWatchEnabled = parts.Length > 0 && parts.All(p => p.ExpectedSha256 != null);
 		SaveBaselineManifest();
 		DownloadCatalog.AdoptEntry(remote);
-		SetStatus("downloading", "GitHub update applied - resuming download with the new files...");
+		SetStatus("downloading", "data.json updated - downloading the new files from scratch...");
 	}
 
 	/// <summary>data.json awal: hash katalog yang dipakai job ini, complete:false sampai semua part selesai.</summary>
@@ -448,7 +505,6 @@ internal sealed class DocsDownloader {
 			existing = 0;
 		}
 		lock (gate) part.Done = existing;
-
 		if (part.Size > 0 && existing == part.Size) {
 			// Sudah lengkap: verifikasi lalu finalize TANPA network.
 			string preHash = await HashFileAsync(part.PartialPath, ct);
@@ -509,7 +565,6 @@ internal sealed class DocsDownloader {
 		using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		idleCts.CancelAfter(IdleTimeoutMs);
 		using Stream remote = await response.Content.ReadAsStreamAsync(idleCts.Token);
-
 		using (var file = new FileStream(part.PartialPath, append ? FileMode.Append : FileMode.Create,
 			FileAccess.Write, FileShare.Read, BufferBytes, useAsync: true)) {
 			byte[] buffer = new byte[BufferBytes];

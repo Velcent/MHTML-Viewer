@@ -2,6 +2,11 @@ using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
+// Tipe hasil fetch: di level atas (bukan nested di DownloadCatalog),
+// supaya DocsDownloader bisa memakainya tanpa kualifikasi.
+internal enum CatalogFetchStatus { Ok, RateLimited, Offline, NoData }
+internal sealed record CatalogFetchResult(CatalogFetchStatus Status, DownloadCatalogEntry? Entry, int RetryAfterSeconds);
+
 /// <summary>
 /// Download list resolved from GitHub releases at runtime. TagPatterns select which
 /// releases are docs collections ("UE-Docs-*" = every UE-Docs version). Part URLs,
@@ -14,13 +19,14 @@ internal static class DownloadCatalog {
 
 	const string ReleasesApi = "https://api.github.com/repos/Velcent/MHTML-Viewer/releases?per_page=100";
 	const string ReleaseByTagApi = "https://api.github.com/repos/Velcent/MHTML-Viewer/releases/tags/";
+	const string ReleaseDownloadBase = "https://github.com/Velcent/MHTML-Viewer/releases/download/";
 	static readonly Regex AssetNamePattern = new(@"^data\.7z(\.\d{3})?$", RegexOptions.IgnoreCase);
+	static readonly Regex MaintenanceNamePattern = new(@"^MAINTENANCE$", RegexOptions.IgnoreCase);
 
 	static List<DownloadCatalogEntry> entries = new();
 	static int isRefreshing;
-	// ETag per tag: polling dengan If-None-Match mendapat 304 (tidak memakan rate limit API)
-	// selama rilis tidak berubah, jadi cek hash tiap 30 detik tetap aman.
-	static readonly Dictionary<string, (string ETag, DownloadCatalogEntry Entry)> tagCache = new(StringComparer.OrdinalIgnoreCase);
+	// ETag per tag; entry boleh null (release ada tapi belum punya data part).
+	static readonly Dictionary<string, (string ETag, DownloadCatalogEntry? Entry)> tagCache = new(StringComparer.OrdinalIgnoreCase);
 	static readonly object tagGate = new();
 
 	public static List<DownloadCatalogEntry> Entries => entries;
@@ -74,11 +80,33 @@ internal static class DownloadCatalog {
 	}
 
 	/// <summary>
-	/// Ambil satu release by tag untuk cek hash saat download berjalan (deteksi maintenance).
-	/// Conditional request (If-None-Match): rilis yang tidak berubah dijawab 304 tanpa memakan
-	/// rate limit API. Return null saat error jaringan/API supaya pemanggil mempertahankan state.
+	/// Cek file MAINTENANCE lewat URL download berbasis nama (HEAD, bukan REST API).
+	/// 200 = ada, 404 = sudah dihapus, null = jaringan/error. Tidak kena rate limit API,
+	/// jadi aman dipoll tiap 5 detik selama download aktif.
 	/// </summary>
-	public static async Task<DownloadCatalogEntry?> FetchEntryAsync(string id, CancellationToken ct) {
+	public static async Task<bool?> IsMaintenancePresentAsync(string tag, CancellationToken ct) {
+		try {
+			using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+			cts.CancelAfter(TimeSpan.FromSeconds(15));
+			string url = ReleaseDownloadBase + Uri.EscapeDataString(tag) + "/MAINTENANCE";
+			using var request = new HttpRequestMessage(HttpMethod.Head, url);
+			using HttpResponseMessage response = await DocsDownloader.Http.SendAsync(request, cts.Token);
+			if (response.StatusCode == HttpStatusCode.NotFound) return false;
+			if (response.IsSuccessStatusCode) return true;
+			return null; // 403/5xx: tidak diketahui, jangan ubah state
+		} catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+			throw;
+		} catch {
+			return null;
+		}
+	}
+
+	/// <summary>
+	/// Ambil satu release by tag untuk cek hash SETELAH maintenance selesai.
+	/// 403/429 dilaporkan sebagai RateLimited (bukan null/offline) supaya pemanggil backoff,
+	/// bukan stuck "cannot reach GitHub". ETag tetap dipakai agar 304 hemat.
+	/// </summary>
+	public static async Task<CatalogFetchResult> FetchEntryAsync(string id, CancellationToken ct) {
 		try {
 			using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 			cts.CancelAfter(TimeSpan.FromSeconds(20));
@@ -89,21 +117,45 @@ internal static class DownloadCatalog {
 					request.Headers.TryAddWithoutValidation("If-None-Match", cached.ETag);
 			}
 			using HttpResponseMessage response = await DocsDownloader.Http.SendAsync(request, cts.Token);
+
 			if (response.StatusCode == HttpStatusCode.NotModified) {
-				lock (tagGate) return tagCache.TryGetValue(id, out var cached) ? cached.Entry : null;
+				lock (tagGate) {
+					return tagCache.TryGetValue(id, out var cached) && cached.Entry != null
+						? new CatalogFetchResult(CatalogFetchStatus.Ok, cached.Entry, 0)
+						: new CatalogFetchResult(CatalogFetchStatus.NoData, null, 0);
+				}
 			}
-			if (!response.IsSuccessStatusCode) return null;
+			if (response.StatusCode == HttpStatusCode.Forbidden || response.StatusCode == (HttpStatusCode)429)
+				return new CatalogFetchResult(CatalogFetchStatus.RateLimited, null, ReadRetrySeconds(response));
+			if (!response.IsSuccessStatusCode)
+				return new CatalogFetchResult(CatalogFetchStatus.Offline, null, 0);
+
 			string etag = response.Headers.ETag?.Tag ?? string.Empty;
 			using JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cts.Token));
 			DownloadCatalogEntry? entry = ParseRelease(doc.RootElement);
-			if (entry == null) return null;
+			// Simpan ETag walau entry null, supaya 304 berikutnya tidak mengembalikan entry maintenance basi.
 			lock (tagGate) tagCache[id] = (etag, entry);
-			return entry;
+			return entry == null
+				? new CatalogFetchResult(CatalogFetchStatus.NoData, null, 0)
+				: new CatalogFetchResult(CatalogFetchStatus.Ok, entry, 0);
 		} catch (OperationCanceledException) when (ct.IsCancellationRequested) {
 			throw;
 		} catch {
-			return null;
+			return new CatalogFetchResult(CatalogFetchStatus.Offline, null, 0);
 		}
+	}
+
+	static int ReadRetrySeconds(HttpResponseMessage response) {
+		if (response.Headers.TryGetValues("Retry-After", out var values) &&
+			int.TryParse(values.FirstOrDefault(), out int seconds) && seconds > 0)
+			return Math.Min(seconds, 3600);
+		if (response.Headers.TryGetValues("X-RateLimit-Remaining", out var rem) && rem.FirstOrDefault() == "0" &&
+			response.Headers.TryGetValues("X-RateLimit-Reset", out var reset) &&
+			long.TryParse(reset.FirstOrDefault(), out long epoch)) {
+			int wait = (int)(epoch - DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+			if (wait > 0) return Math.Min(wait, 3600);
+		}
+		return 60;
 	}
 
 	/// <summary>Ganti satu entry di list + cache disk setelah update GitHub terjadi di tengah download.</summary>
@@ -118,9 +170,11 @@ internal static class DownloadCatalog {
 		string tag = release.GetProperty("tag_name").GetString() ?? string.Empty;
 		if (!TagPatterns.Any(p => MatchesPattern(tag, p))) return null;
 
+		bool maintenance = false;
 		var parts = new List<DownloadPart>();
 		foreach (JsonElement asset in release.GetProperty("assets").EnumerateArray()) {
 			string name = asset.GetProperty("name").GetString() ?? string.Empty;
+			if (MaintenanceNamePattern.IsMatch(name)) { maintenance = true; continue; }
 			if (!AssetNamePattern.IsMatch(name)) continue;
 			string url = asset.GetProperty("browser_download_url").GetString() ?? string.Empty;
 			if (url.Length == 0) continue;
@@ -132,10 +186,13 @@ internal static class DownloadCatalog {
 			}
 			parts.Add(new DownloadPart(url, size, sha));
 		}
-		if (parts.Count == 0) return null;
+		if (parts.Count == 0) {
+			if (!maintenance) return null;
+			parts = Find(tag)?.Parts ?? new List<DownloadPart>();
+		}
 
 		parts = parts.OrderBy(p => p.Url.Split('/').Last(), StringComparer.Ordinal).ToList();
-		return new DownloadCatalogEntry(tag, tag.Replace('-', ' '), parts);
+		return new DownloadCatalogEntry(tag, tag.Replace('-', ' '), parts, maintenance);
 	}
 
 	static bool MatchesPattern(string tag, string pattern) =>

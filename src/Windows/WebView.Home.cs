@@ -264,9 +264,9 @@ internal sealed partial class WebView {
 			job.Progress = p;
 			if (p.Status != job.LastStatus) {
 				if (p.Status == "maintenance")
-					ObserveScriptFault(HomeToast("\"" + job.Entry.Name + "\" is under maintenance on GitHub. Download pending - it resumes automatically when the update completes.", false));
+					ObserveScriptFault(HomeToast("\"" + job.Entry.Name + "\" is under maintenance. It resumes automatically when maintenance ends.", false));
 				else if (job.LastStatus == "maintenance" && p.Status == "downloading")
-					ObserveScriptFault(HomeToast("GitHub update complete - \"" + job.Entry.Name + "\" resumes with the new files.", false));
+					ObserveScriptFault(HomeToast("Maintenance ended - \"" + job.Entry.Name + "\" resumes.", false));
 				job.LastStatus = p.Status;
 			}
 			ObserveScriptFault(PushJobsAsync());
