@@ -187,13 +187,17 @@ internal sealed partial class WebView {
 		using var cts = new CancellationTokenSource();
 		downloadCts = cts;
 		var progress = new Progress<DownloadProgress>(p => {
-			if (downloadCts == null) return;
+			// Tolak laporan dari job lama, atau job yang sudah dibatalkan.
+			// Ini membunuh "ghost report" SetStatus("canceled") yang datang setelah downloadDone.
+			if (!ReferenceEquals(downloadCts, cts) || cts.IsCancellationRequested) return;
 			lastDownloadProgress = p;
 			ObserveScriptFault(PushDownloadAsync(p));
 		});
 
 		try {
 			DocEntry doc = await DocsDownloader.RunAsync(entry, collectionRoot, progress, cts.Token, updateMode);
+			downloadCts = null;          // lepas kunci SEBELUM push apa pun ke UI
+			lastDownloadProgress = null;
 			if (existing != null) {
 				existing.Name = entry.Name;
 				existing.ArchiveDir = doc.ArchiveDir;
@@ -207,19 +211,21 @@ internal sealed partial class WebView {
 				doc.Id = "user:" + Guid.NewGuid().ToString("N");
 				DocsRegistry.AddUser(doc);
 			}
-			lastDownloadProgress = null;
 			RefreshDocsUpdates();
 			await PushDownloadDoneAsync(entry.Name, null);
 			await RefreshCardsAsync();
 			await PushMetaAsync();
 		} catch (OperationCanceledException) {
+			downloadCts = null;          // lepas kunci dulu, baru kabari UI
 			lastDownloadProgress = null;
 			await PushDownloadDoneAsync(entry.Name, "canceled");
 		} catch (Exception ex) {
+			downloadCts = null;
 			lastDownloadProgress = null;
 			await PushDownloadDoneAsync(entry.Name, ex.Message);
 		} finally {
-			downloadCts = null;
+			// Jangan menimpa CTS milik download baru yang mungkin sudah dimulai.
+			if (ReferenceEquals(downloadCts, cts)) downloadCts = null;
 		}
 	}
 

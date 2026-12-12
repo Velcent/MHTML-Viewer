@@ -170,6 +170,7 @@
 		let busy = false;
 		let deleteId = null;
 		let toastTimer = null;
+		let canceling = false;
 
 		const ICONS = {
 			add: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="19"/><path d="M24 15v18M15 24h18"/></svg>`,
@@ -184,6 +185,7 @@
 		function send(msg) { host.postMessage(msg); }
 
 		function initHome(cardsData, catalogData, jobData, metaData) {
+			canceling = false;
 			cards = cardsData || [];
 			catalog = catalogData || [];
 			job = jobData || null;
@@ -304,14 +306,14 @@
 				const added = cards.some(c => c.catalogId === entry.id);
 				if (upd) {
 					btn.textContent = "Update";
-					btn.disabled = !!job;
+					btn.disabled = !!job || canceling;
 					btn.onclick = () => send({ type: "updateDoc", id: upd.docId });
 				} else if (added) {
 					btn.textContent = "Added \u2713";
 					btn.disabled = true;
 				} else {
 					btn.textContent = "Download";
-					btn.disabled = !!job;
+					btn.disabled = !!job || canceling;
 					btn.onclick = () => send({ type: "startDownload", id: entry.id });
 				}
 				row.appendChild(info); row.appendChild(btn);
@@ -320,7 +322,11 @@
 			if (!catalog.length) list.innerHTML = '<p class="muted">No downloads configured.</p>';
 		}
 
-		function updateDownload(j) { job = j; renderJob(); }
+		function updateDownload(j) {
+			if (canceling) return; // buang update yang masih in-flight setelah cancel
+			job = j;
+			renderJob();
+		}
 
 		function renderJob() {
 			const listEl = document.getElementById("downloadList");
@@ -370,12 +376,22 @@
 			pill.classList.toggle("hidden", !document.getElementById("overlay").classList.contains("hidden"));
 		}
 
-		function cancelDownload() { send({ type: "cancelDownload" }); }
+		function cancelDownload() {
+			canceling = true;
+			send({ type: "cancelDownload" });
+			job = null;
+			renderJob();   // sembunyikan progress, tombol cancel, dan pill mini
+			closePopup();  // tutup modal "Download Docs" (pill tetap hidden karena job = null)
+		}
 
 		function downloadDone(name, error) {
+			canceling = false;
 			job = null;
 			renderJob();
-			if (error === "canceled") homeToast("Download canceled. Partial files are kept, so it can resume later.", false);
+			if (error === "canceled") {
+				homeToast("Download canceled. Partial files are kept, so it can resume later.", false);
+				closePopup(); // <-- tambahan: tutup modal juga saat cancel
+			}
 			else if (error) homeToast("Download failed: " + error, true);
 			else { homeToast("\"" + name + "\" downloaded and added to the list.", false); closePopup(); }
 		}
