@@ -230,8 +230,19 @@ internal sealed class DocsDownloader {
 			existing = 0;
 		}
 		lock (gate) part.Done = existing;
-		if (part.Size > 0 && existing == part.Size && part.ExpectedSha256 == null) {
-			// Ukuran cocok tapi hash belum ada: tetap perlu hash ulang, jadi lanjutkan jalur normal.
+
+		if (part.Size > 0 && existing == part.Size) {
+			// Sudah lengkap: verifikasi lalu finalize TANPA network.
+			string preHash = await HashFileAsync(part.PartialPath, ct);
+			if (part.ExpectedSha256 == null || preHash == part.ExpectedSha256) {
+				part.Sha256 = preHash;
+				lock (gate) part.Done = existing;
+				FinalizePart(part);
+				return;
+			}
+			File.Delete(part.PartialPath);
+			existing = 0;
+			lock (gate) part.Done = 0;
 		}
 
 		using var headerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -269,7 +280,6 @@ internal sealed class DocsDownloader {
 
 		using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 		if (append) {
-			// Hash byte yang sudah ada di partial dulu, supaya hash akhir mencakup seluruh file.
 			using var pre = new FileStream(part.PartialPath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferBytes, useAsync: true);
 			byte[] preBuffer = new byte[BufferBytes];
 			int preRead;
@@ -281,19 +291,21 @@ internal sealed class DocsDownloader {
 		using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		idleCts.CancelAfter(IdleTimeoutMs);
 		using Stream remote = await response.Content.ReadAsStreamAsync(idleCts.Token);
-		using var file = new FileStream(part.PartialPath, append ? FileMode.Append : FileMode.Create,
-			FileAccess.Write, FileShare.Read, BufferBytes, useAsync: true);
-		byte[] buffer = new byte[BufferBytes];
-		while (true) {
-			int read = await remote.ReadAsync(buffer, idleCts.Token);
-			if (read <= 0) break;
-			idleCts.CancelAfter(IdleTimeoutMs);
-			await file.WriteAsync(buffer.AsMemory(0, read), idleCts.Token);
-			sha.AppendData(buffer, 0, read);
-			lock (gate) part.Done += read;
-			Report(force: false);
+
+		using (var file = new FileStream(part.PartialPath, append ? FileMode.Append : FileMode.Create,
+			FileAccess.Write, FileShare.Read, BufferBytes, useAsync: true)) {
+			byte[] buffer = new byte[BufferBytes];
+			while (true) {
+				int read = await remote.ReadAsync(buffer, idleCts.Token);
+				if (read <= 0) break;
+				idleCts.CancelAfter(IdleTimeoutMs);
+				await file.WriteAsync(buffer.AsMemory(0, read), idleCts.Token);
+				sha.AppendData(buffer, 0, read);
+				lock (gate) part.Done += read;
+				Report(force: false);
+			}
+			await file.FlushAsync(ct);
 		}
-		await file.FlushAsync(ct);
 
 		if (part.Size > 0 && part.Done != part.Size) {
 			throw new IOException($"Incomplete part ({part.Done}/{part.Size} bytes).");

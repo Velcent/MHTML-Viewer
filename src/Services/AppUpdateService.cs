@@ -137,22 +137,22 @@ internal static class AppUpdateService {
 				using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 				idleCts.CancelAfter(TimeSpan.FromSeconds(30));
 				using Stream remote = await response.Content.ReadAsStreamAsync(idleCts.Token);
-				using var file = new FileStream(partialPath, append ? FileMode.Append : FileMode.Create,
-					FileAccess.Write, FileShare.Read, 1 << 20, useAsync: true);
-				byte[] buffer = new byte[1 << 20];
-				long done = existing;
-				progress?.Report(new(total > 0 ? done * 1.0 / total : 0, existing > 0 ? "Resuming..." : "Downloading..."));
-				while (true) {
-					int read = await remote.ReadAsync(buffer, idleCts.Token);
-					if (read <= 0) break;
-					idleCts.CancelAfter(TimeSpan.FromSeconds(30));
-					await file.WriteAsync(buffer.AsMemory(0, read), idleCts.Token);
-					done += read;
-					if (total > 0) progress?.Report(new(Math.Min(1.0, done * 1.0 / total), "Downloading..."));
+				using (var file = new FileStream(partialPath, append ? FileMode.Append : FileMode.Create,
+					FileAccess.Write, FileShare.Read, 1 << 20, useAsync: true)) {
+					byte[] buffer = new byte[1 << 20];
+					long done = existing;
+					while (true) {
+						int read = await remote.ReadAsync(buffer, idleCts.Token);
+						if (read <= 0) break;
+						idleCts.CancelAfter(TimeSpan.FromSeconds(30));
+						await file.WriteAsync(buffer.AsMemory(0, read), idleCts.Token);
+						done += read;
+						if (total > 0) progress?.Report(new(Math.Min(1.0, done * 1.0 / total), "Downloading..."));
+					}
+					await file.FlushAsync(ct);
+					if (total > 0 && done != total) throw new IOException($"Incomplete MSI download ({done}/{total}).");
 				}
-				await file.FlushAsync(ct);
-				if (total > 0 && done != total) throw new IOException($"Incomplete MSI download ({done}/{total}).");
-
+				// baru verifikasi + move
 				progress?.Report(new(1, "Verifying..."));
 				string hash = await DocsDownloader.HashFileAsync(partialPath, ct);
 				if (info.MsiSha256 != null && hash != info.MsiSha256) throw new ChecksumMismatchException("MSI checksum mismatch.");

@@ -1,9 +1,9 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<Version>2.26.12123</Version>
-		<FileVersion>2.26.12123</FileVersion>
-		<InformationalVersion>2.26.12123</InformationalVersion>
+		<Version>2.26.12124</Version>
+		<FileVersion>2.26.12124</FileVersion>
+		<InformationalVersion>2.26.12124</InformationalVersion>
 		<Description>A simple MHTML viewer using WebView2.</Description>
 
 		<OutputType>Exe</OutputType>
