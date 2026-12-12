@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -83,13 +84,16 @@ internal static class DownloadCatalog {
 	/// Cek file MAINTENANCE lewat URL download berbasis nama (HEAD, bukan REST API).
 	/// 200 = ada, 404 = sudah dihapus, null = jaringan/error. Tidak kena rate limit API,
 	/// jadi aman dipoll tiap 5 detik selama download aktif.
+	/// Query cb = cache-buster: diabaikan route GitHub, tapi masuk cache-key CDN,
+	/// supaya jawaban 404/302 tidak pernah basi dari edge cache.
 	/// </summary>
 	public static async Task<bool?> IsMaintenancePresentAsync(string tag, CancellationToken ct) {
 		try {
 			using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 			cts.CancelAfter(TimeSpan.FromSeconds(15));
-			string url = ReleaseDownloadBase + Uri.EscapeDataString(tag) + "/MAINTENANCE";
+			string url = ReleaseDownloadBase + Uri.EscapeDataString(tag) + "/MAINTENANCE?cb=" + Environment.TickCount64;
 			using var request = new HttpRequestMessage(HttpMethod.Head, url);
+			request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
 			using HttpResponseMessage response = await DocsDownloader.Http.SendAsync(request, cts.Token);
 			if (response.StatusCode == HttpStatusCode.NotFound) return false;
 			if (response.IsSuccessStatusCode) return true;
@@ -105,16 +109,23 @@ internal static class DownloadCatalog {
 	/// Ambil satu release by tag untuk cek hash SETELAH maintenance selesai.
 	/// 403/429 dilaporkan sebagai RateLimited (bukan null/offline) supaya pemanggil backoff,
 	/// bukan stuck "cannot reach GitHub". ETag tetap dipakai agar 304 hemat.
+	/// bustCache = true hanya untuk jendela transisi (HEAD baru flip): paksa jawaban segar
+	/// dari API, jangan pakai ETag/304 yang bisa mengunci entry basi.
 	/// </summary>
-	public static async Task<CatalogFetchResult> FetchEntryAsync(string id, CancellationToken ct) {
+	public static async Task<CatalogFetchResult> FetchEntryAsync(string id, CancellationToken ct, bool bustCache = false) {
 		try {
 			using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 			cts.CancelAfter(TimeSpan.FromSeconds(20));
-			using var request = new HttpRequestMessage(HttpMethod.Get, ReleaseByTagApi + Uri.EscapeDataString(id));
+			string url = ReleaseByTagApi + Uri.EscapeDataString(id) + (bustCache ? "?cb=" + Environment.TickCount64 : "");
+			using var request = new HttpRequestMessage(HttpMethod.Get, url);
 			request.Headers.Accept.ParseAdd("application/vnd.github+json");
-			lock (tagGate) {
-				if (tagCache.TryGetValue(id, out var cached) && cached.ETag.Length > 0)
-					request.Headers.TryAddWithoutValidation("If-None-Match", cached.ETag);
+			if (bustCache) {
+				request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+			} else {
+				lock (tagGate) {
+					if (tagCache.TryGetValue(id, out var cached) && cached.ETag.Length > 0)
+						request.Headers.TryAddWithoutValidation("If-None-Match", cached.ETag);
+				}
 			}
 			using HttpResponseMessage response = await DocsDownloader.Http.SendAsync(request, cts.Token);
 

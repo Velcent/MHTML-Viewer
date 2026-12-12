@@ -342,6 +342,7 @@ internal sealed class DocsDownloader {
 		int frozenPolls = 0;
 		int backoffMs = CatalogPollMs;
 		bool maintenanceCleared = false;
+		bool bustNextFetch = false;
 
 		while (true) {
 			ct.ThrowIfCancellationRequested();
@@ -360,11 +361,13 @@ internal sealed class DocsDownloader {
 					continue;
 				}
 				maintenanceCleared = true;
+				bustNextFetch = true;
 				SetStatus("maintenance", "Checking GitHub hashes vs data.json...");
 			}
 
 			// ---- Fase 2: cek hash (API + ETag). TIDAK boleh mengunci download. ----
-			CatalogFetchResult result = await DownloadCatalog.FetchEntryAsync(entry.Id, ct);
+			CatalogFetchResult result = await DownloadCatalog.FetchEntryAsync(entry.Id, ct, bustNextFetch);
+			bustNextFetch = false;
 			DownloadCatalogEntry? remote = result.Entry;
 			bool usable = result.Status == CatalogFetchStatus.Ok && remote != null && remote.Parts.Count > 0;
 
@@ -390,9 +393,15 @@ internal sealed class DocsDownloader {
 			backoffMs = CatalogPollMs;
 
 			if (remote!.Maintenance) {
-				maintenanceCleared = false;
-				lastSignature = null;
-				frozenPolls = 0;
+				// HEAD adalah sumber kebenaran maintenance; API bisa basi ±60 detik.
+				bool? confirmed = await DownloadCatalog.IsMaintenancePresentAsync(entry.Id, ct);
+				if (confirmed == true) {
+					maintenanceCleared = false;
+					lastSignature = null;
+					frozenPolls = 0;
+				} else {
+					bustNextFetch = true; // API masih bilang maintenance padahal HEAD 404: paksa fetch segar
+				}
 				continue;
 			}
 			if (baselineParts.Count == 0) { AdoptRemote(remote); return; }
