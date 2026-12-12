@@ -1,9 +1,9 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<Version>1.2612.09.00</Version>
-		<FileVersion>1.2612.09.00</FileVersion>
-		<InformationalVersion>1.2612.09.00</InformationalVersion>
+		<Version>2.26.12120</Version>
+		<FileVersion>2.26.12120</FileVersion>
+		<InformationalVersion>2.26.12120</InformationalVersion>
 		<Description>A simple MHTML viewer using WebView2.</Description>
 
 		<OutputType>Exe</OutputType>
@@ -33,7 +33,7 @@
 	</PropertyGroup>
 
 	<ItemGroup Condition="'$(TargetFramework)' == 'net11.0-windows'">
-		<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4022.49" />
+		<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
 		<PackageReference Include="SharpCompress" Version="0.50.12" />
 		<EmbeddedResource Include="src\Resources\app.ico" />
 		<EmbeddedResource Include="src\Web\TitleBar.html" />
@@ -50,6 +50,7 @@
 		<EmbeddedResource Include="src\Web\Scripts\EpicLearnFilters.js" />
 		<EmbeddedResource Include="src\Web\Scripts\EpicFiltersToggle.js" />
 		<EmbeddedResource Include="src\Web\Scripts\ToggleSideBar.js" />
+		<EmbeddedResource Include="src\Web\HomePage.html" />
 		<TrimmerRootAssembly Include="Microsoft.Web.WebView2.Core" />
 		<TrimmerRootAssembly Include="SharpCompress" />
 	</ItemGroup>
@@ -57,6 +58,8 @@
 	<ItemGroup Condition="'$(TargetFramework)' != 'net11.0-windows'">
 		<Compile Remove="src\Windows\WebView.cs" />
 		<Compile Remove="src\Windows\WebView.Archive.cs" />
+		<Compile Remove="src\Windows\WebView.Home.cs" />
+		<Compile Remove="src\Windows\FolderPicker.cs" />
 		<Compile Remove="src\Windows\Native.cs" />
 	</ItemGroup>
 

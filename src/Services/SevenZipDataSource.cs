@@ -68,14 +68,17 @@ internal sealed class SevenZipDataSource : IDisposable {
 			list.Add(virtualPath);
 		}
 	}
+	public static SevenZipDataSource? TryOpen(string workspaceRoot, out string? error) {
+		return TryOpenAt(Path.Combine(workspaceRoot, "data"), out error);
+	}
 
 	/// <summary>
-	/// Opens data/data.7z or the data.7z.001... volume set. Returns null when no archive
-	/// exists; error is set when an archive exists but cannot be opened (bad key, missing volume...).
+	/// Opens data.7z or the data.7z.001... volume set from an explicit archive folder,
+	/// so collections beside the exe (or under download/) can be opened too.
 	/// </summary>
-	public static SevenZipDataSource? TryOpen(string workspaceRoot, out string? error) {
+	public static SevenZipDataSource? TryOpenAt(string dataDir, out string? error) {
 		error = null;
-		List<FileInfo> volumes = FindVolumes(Path.Combine(workspaceRoot, "data"));
+		List<FileInfo> volumes = FindVolumes(dataDir);
 		if (volumes.Count == 0) return null;
 
 		IArchive? archive = null;
@@ -87,6 +90,7 @@ internal sealed class SevenZipDataSource : IDisposable {
 			archive = SevenZipArchive.OpenArchive(volumes, options);
 
 			var fingerprint = new StringBuilder();
+			fingerprint.Append(Path.GetFullPath(dataDir)).Append(';');
 			foreach (FileInfo volume in volumes) {
 				fingerprint.Append(volume.Name).Append('|')
 					.Append(volume.Length).Append('|')

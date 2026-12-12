@@ -156,6 +156,7 @@
 		</div>
 
 		<div class="controls">
+			<div class="btn" onclick="goHome()" title="Home">⌂</div>
 			<div class="btn" onclick="min()">—</div>
 			<div class="btn" id="maxBtn" onclick="toggleMax()">⬜</div>
 			<div class="btn close" onclick="closeApp()">✕</div>
@@ -174,6 +175,10 @@
 		let last = titleEl.getBoundingClientRect();
 		let titleTimeout = null;
 		let currentTitle;
+
+		function goHome() {
+			host.postMessage({ type: "home" });
+		}
 
 		function min() {
 			host.postMessage({ type: "minimize" });

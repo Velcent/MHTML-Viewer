@@ -7,5 +7,13 @@ using System.Text.Json.Serialization;
 [JsonSerializable(typeof(List<Node>))]
 [JsonSerializable(typeof(List<SwitchVariantOption>))]
 [JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(DocEntry))]
+[JsonSerializable(typeof(List<DocEntry>))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
+[JsonSerializable(typeof(List<HomeCard>))]
+[JsonSerializable(typeof(List<DownloadCatalogEntry>))]
+[JsonSerializable(typeof(DownloadProgress))]
+[JsonSerializable(typeof(HomeMeta))]
+[JsonSerializable(typeof(DocsManifest))]
 internal sealed partial class AppJsonContext : JsonSerializerContext {
 }

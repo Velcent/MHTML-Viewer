@@ -234,7 +234,7 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		);
 	}
 	int GetTargetSidebarWidth() {
-		if (State.Current.Collapsed) return 0;
+		if (isHomeVisible || State.Current.Collapsed) return 0;
 		return Math.Clamp(State.Current.SidebarWidth, MinSidebarWidth, MaxSidebarWidth);
 	}
 	int GetCurrentSidebarWidth() {
@@ -256,9 +256,10 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 	/// Creates WebView2 controllers, loads embedded UI, builds indexes/cache, and initializes the sidebar.
 	/// </summary>
 	public async Task InitializeAsync() {
-		workspaceRoot = ResolveWorkspaceRoot();
+		homeRoot = ResolveHomeRoot();
+		DocsRegistry.HomeRoot = homeRoot;
+		workspaceRoot = homeRoot;
 		baseRoot = Path.Combine(workspaceRoot, "mhtml");
-		OpenDataArchive();
 
 		string tempPath = AppPaths.TempDirectory;
 		var options = new CoreWebView2EnvironmentOptions(
@@ -273,7 +274,6 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		navWeb = navController.CoreWebView2;
 		viewerWeb = viewerController.CoreWebView2;
 		titleWeb = titleController.CoreWebView2;
-		ConfigureLocalMediaHost(viewerWeb);
 		viewerWeb.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
 
 		ResizeWebView();
@@ -302,79 +302,48 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		// The title bar is available first so startup progress can be shown while indexes load.
 		titleWeb.NavigateToString(EmbeddedResourceLoader.LoadText(TitleBarRes));
 		await SetIcon($"data:{GetMime(IconRes)};base64,{Convert.ToBase64String(EmbeddedResourceLoader.LoadBytes(IconRes))}");
-		_ = GetTitleLoop();
+		DownloadCatalog.LoadCache();
+		await ShowHomeAsync();
+		RefreshDocsUpdates();
+		_ = CheckForUpdatesAsync(manual: false);
+		_ = RefreshDownloadCatalogAsync(manual: false);	}
 
-		await ShowTitleLoading(30, "Loading Assets...");
-		offlineAssets = LoadOfflineAssets();
-
-		await ShowTitleLoading(60, "Loading Cache...");
-		ViewerCacheData viewerCache;
-		if (archiveSource != null) {
-			// Archive mode: the startup cache ships INSIDE data.7z (assets/viewer-cache.bin).
-			if (!TryLoadArchiveCache(out viewerCache)) {
-				viewerCache = await BuildArchiveCacheAsync();
-			}
-		} else {
-			string cachePath = Path.Combine(workspaceRoot, "assets", ViewerCacheStore.FileName);
-			if (!ViewerCacheStore.TryLoad(cachePath, out viewerCache)) {
-				// Cache miss: rebuild both the URL lookup and sidebar tree from the mhtml directory.
-				await ShowTitleLoading(50, "Building Link Index...");
-				foreach (var kv in ContentLocationIndexBuilder.Build(baseRoot, workspaceRoot)) {
-					contentLocationMap.TryAdd(kv.Key, kv.Value);
-				}
-
-				await ShowTitleLoading(80, "Building File Tree...");
-				List<Node> builtTree = DocumentTreeBuilder.Build(baseRoot, workspaceRoot);
-				string builtFirst = DocumentTreeBuilder.FindFirstTreePath(builtTree);
-				viewerCache = new ViewerCacheData(
-					builtFirst,
-					builtTree,
-					contentLocationMap.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)
-				);
-				ViewerCacheStore.Save(cachePath, viewerCache);
-			}
-		}
-
-		ApplyViewerCache(viewerCache);
-		string first = firstFilePath;
-		if (string.IsNullOrEmpty(first)) {
-			Native.ShowMessage(handle, "No MHTML files found in the mhtml folder or data archive.", "Error");
-			Native.PostQuitMessage(0);
-			return;
-		}
-
-		List<Node> tree = viewerCache.Tree;
-		NormalizeTreePaths(tree);
-		MarkSidecarListNodes(tree);
-		viewerTree = tree;
-		titleCache.Clear();
-		NormalizePersistedState();
-		string treeJson = JsonSerializer.Serialize(tree, AppJsonContext.Default.ListNode);
-		string firstJson = JsonSerializer.Serialize(first, AppJsonContext.Default.String);
-		string stateJson = JsonSerializer.Serialize(State.Current, AppJsonContext.Default.AppState);
-
-		navWeb.NavigationCompleted += async (_, _) => {
-			// Sidebar JS owns tree rendering; C# only sends the prepared data once the page is ready.
-			await navWeb.ExecuteScriptAsync($@"
-				initTree({treeJson}, {firstJson}, {stateJson});
-			");
-			await ShowTitleLoading(90, "Almost Ready...");
-		};
-		navWeb.NavigateToString(EmbeddedResourceLoader.LoadText(SidebarRes));
-	}
-
-	static string ResolveWorkspaceRoot() {
-		string appBase = AppContext.BaseDirectory;
-		string current = Directory.GetCurrentDirectory();
+	static string ResolveHomeRoot() {
+		string appBase = Path.GetFullPath(AppContext.BaseDirectory);
+		string current = Path.GetFullPath(Directory.GetCurrentDirectory());
 		var candidates = new List<string>();
 		AddCandidateAndParents(candidates, appBase);
 		AddCandidateAndParents(candidates, current);
 
 		foreach (string candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase)) {
-			if (LooksLikeWorkspaceRoot(candidate)) return Path.GetFullPath(candidate);
+			if (LooksLikeWorkspaceRoot(candidate)) return candidate;
 		}
+		// Tidak ada marker workspace klasik: pilih folder yang punya sibling berisi arsip.
+		foreach (string candidate in new[] { appBase, current }.Distinct(StringComparer.OrdinalIgnoreCase)) {
+			if (HasArchiveSiblings(candidate)) return candidate;
+		}
+		return appBase;
+	}
 
-		return Path.GetFullPath(current);
+	static bool LooksLikeWorkspaceRoot(string path) {
+		return Directory.Exists(Path.Combine(path, "mhtml"))
+			|| File.Exists(Path.Combine(path, "assets", "mhtml-uuid.tsv"))
+			|| DocsRegistry.HasArchive(Path.Combine(path, "data"));
+	}
+
+	static bool HasArchiveSiblings(string path) {
+		try {
+			foreach (string dir in Directory.EnumerateDirectories(path)) {
+				string name = Path.GetFileName(dir);
+				if (name.Equals("data", StringComparison.OrdinalIgnoreCase) ||
+					name.Equals("download", StringComparison.OrdinalIgnoreCase)) continue;
+				if (Directory.Exists(Path.Combine(dir, "mhtml"))) return true;
+				if (DocsRegistry.HasArchive(dir)) return true;
+			}
+		} catch {
+			// Best-effort probe.
+		}
+		return false;
 	}
 
 	static void AddCandidateAndParents(List<string> candidates, string? start) {
@@ -385,13 +354,6 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 			candidates.Add(dir.FullName);
 			dir = dir.Parent;
 		}
-	}
-
-	static bool LooksLikeWorkspaceRoot(string path) {
-		return Directory.Exists(Path.Combine(path, "mhtml"))
-			|| File.Exists(Path.Combine(path, "assets", "mhtml-uuid.tsv"))
-			|| File.Exists(Path.Combine(path, "data", "data.7z"))
-			|| File.Exists(Path.Combine(path, "data", "data.7z.001"));
 	}
 
 	/// <summary>
@@ -424,17 +386,6 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 			".pdf" => "application/pdf",
 			_ => "application/octet-stream"
 		};
-	}
-	void ConfigureLocalMediaHost(CoreWebView2 web) {
-		// With a data archive the folder mapping is skipped: WebResourceRequested never fires for
-		// mapped virtual hosts, so archive entries are served by ViewerWebResourceRequested instead.
-		if (archiveSource != null) return;
-		// media.local exposes files from the workspace while TryResolveLocalMediaPath enforces root bounds.
-		web.SetVirtualHostNameToFolderMapping(
-			LocalMediaHost,
-			workspaceRoot,
-			CoreWebView2HostResourceAccessKind.Allow
-		);
 	}
 
 	/// <summary>
@@ -710,6 +661,19 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		using var json = JsonDocument.Parse(e.WebMessageAsJson);
 		var type = json.RootElement.GetProperty("type").GetString();
 		switch (type) {
+			case "openDoc":
+			case "addLocal":
+			case "refreshCatalog":
+			case "startDownload":
+			case "cancelDownload":
+			case "deleteDoc":
+			case "checkUpdate":
+			case "installUpdate":
+			case "setAutoInstall":
+			case "updateDoc":
+				try { await HandleHomeMessageAsync(type!, json.RootElement); }
+				catch (Exception ex) { await HomeError(ex.Message); }
+				break;
 			case "SetTitle":
 				var data = json.RootElement.GetProperty("data").GetString();
 				var anim = json.RootElement.GetProperty("anim").GetBoolean();
@@ -739,6 +703,9 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		using var msg = JsonDocument.Parse(e.WebMessageAsJson);
 		string type = msg.RootElement.GetProperty("type").GetString() ?? "";
 		switch (type) {
+			case "home":
+				await ShowHomeAsync();
+				break;
 			case "OpenLink":
 				string url = msg.RootElement.GetProperty("url").GetString() ?? "";
 				if (url == "#") await viewerWeb!.ExecuteScriptAsync("window.scrollTo(0, 0)");
@@ -775,12 +742,15 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 			string type = msg.RootElement.GetProperty("type").GetString() ?? "";
 			switch (type) {
 				case "setLastFile":
+					if (isHomeVisible) break;
 					string lastPath = msg.RootElement.GetProperty("path").GetString() ?? "";
 					if (TryResolveDocumentPath(lastPath, out string lastFile, out _)) {
 						State.Current.LastFile = lastFile;
+						RememberLastFile(lastFile);
 					}
 					break;
 				case "open":
+					if (isHomeVisible) break;
 					string path = msg.RootElement.GetProperty("path").GetString() ?? "";
 					if (TryResolveDocumentPath(path, out string file, out string fragment))
 						await OpenDocument(file, fragment);
@@ -794,6 +764,7 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 					await NavigateHistory(1);
 					break;
 				case "resizeSidebar":
+					if (isHomeVisible) break;
 					int requestedWidth = msg.RootElement.GetProperty("width").GetInt32();
 					State.Current.SidebarWidth = Math.Clamp(requestedWidth, MinSidebarWidth, MaxSidebarWidth);
 					State.Current.Collapsed = false;
@@ -855,6 +826,10 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 	/// </summary>
 	async void ViewerNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e) {
 		try {
+			if (isHomeVisible) {
+				await OnHomeNavigatedAsync();
+				return;
+			}
 			if (viewerWeb?.Source != null && IsLocalMediaUrl(viewerWeb.Source)) {
 				string title = Path.GetFileName(new Uri(viewerWeb.Source).LocalPath);
 				await SetTitle(title, false);
@@ -1168,6 +1143,7 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		pendingFragment = fragment;
 		currentDocument = null;
 		State.Current.LastFile = file;
+		RememberLastFile(file);
 		State.Save(State.Current);
 		if (addHistory) AddHistory(NavigationEntry.Document(file, fragment));
 		if (!navigate) return;
@@ -1204,6 +1180,7 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 			return;
 		}
 		State.Current.LastFile = file;
+		RememberLastFile(file);
 		State.Save(State.Current);
 		if (addHistory) AddHistory(NavigationEntry.Document(file, fragment));
 		viewerWeb!.Navigate(BuildDocumentRootUrl());
@@ -1247,6 +1224,10 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 	/// Sends errors to the sidebar when available, otherwise falls back to a native dialog.
 	/// </summary>
 	async Task ShowError(string message) {
+		if (isHomeVisible) {
+			await HomeError(message);
+			return;
+		}
 		string json = JsonSerializer.Serialize(message, AppJsonContext.Default.String);
 		if (navWeb != null) {
 			await navWeb.ExecuteScriptAsync($"showError({json});");
@@ -1269,12 +1250,14 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 		if (TryResolveDocumentPath(lastFile, out string relativeFile, out _)) {
 			if (!relativeFile.Equals(lastFile, StringComparison.OrdinalIgnoreCase)) {
 				State.Current.LastFile = relativeFile;
+				RememberLastFile(relativeFile);
 				State.Save(State.Current);
 			}
 			return;
 		}
 
 		State.Current.LastFile = null;
+		RememberLastFile(null);
 		State.Save(State.Current);
 	}
 	void NormalizeTreePaths(List<Node> nodes) {
@@ -1457,6 +1440,8 @@ const string EpicLearnFiltersRes = "EpicLearnFilters.js";
 	/// Releases WebView2 controllers and unmanaged Win32 resources owned by this shell.
 	/// </summary>
 	public void Dispose() {
+		downloadCts?.Cancel();
+		appUpdateCts?.Cancel();
 		viewerController?.Close();
 		navController?.Close();
 		titleController?.Close();

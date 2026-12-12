@@ -20,6 +20,22 @@ internal sealed class AppState {
 	/// <summary>Whether the main window was maximized when the user last changed/closed it.</summary>
 	[JsonPropertyName("maximized")]
 	public bool Maximized { get; set; }
+
+	/// <summary>User-added doc collections (local folders and downloads); internal ones are rescanned.</summary>
+	[JsonPropertyName("docs")]
+	public List<DocEntry> Docs { get; set; } = new();
+
+	/// <summary>Id of the collection that was open when the app last closed.</summary>
+	[JsonPropertyName("lastCollection")]
+	public string? LastCollection { get; set; }
+
+	/// <summary>Per-collection last opened document, keyed by lowercased collection root.</summary>
+	[JsonPropertyName("lastFiles")]
+	public Dictionary<string, string> LastFiles { get; set; } = new();
+
+	/// <summary>When true, a newer app version is downloaded and installed automatically.</summary>
+	[JsonPropertyName("autoInstallUpdate")]
+	public bool AutoInstallUpdate { get; set; }
 }
 
 /// <summary>

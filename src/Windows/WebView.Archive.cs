@@ -18,20 +18,6 @@ internal sealed partial class WebView {
 	}
 
 	/// <summary>
-	/// Opens the optional 7z data archive before WebView setup so media routing is known.
-	/// </summary>
-	void OpenDataArchive() {
-		archiveSource = SevenZipDataSource.TryOpen(workspaceRoot, out string? error);
-		if (error != null) {
-			Native.ShowMessage(
-				handle,
-				"Failed to open the data archive:\n" + error + "\n\nCheck ArchiveKey.Password and that all data.7z.xxx volumes are present.",
-				"Archive Error"
-			);
-		}
-	}
-
-	/// <summary>
 	/// Loads the optional asset manifest from disk or from inside the archive.
 	/// </summary>
 	Dictionary<string, OfflineAsset> LoadOfflineAssets() {

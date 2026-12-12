@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<!-- Homepage WebView: collection cards, Add Docs, downloads, updates, settings, delete confirm. -->
+<html>
+
+<head>
+	<meta charset="utf-8">
+	<style>
+		* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #5a5f6b transparent; }
+		body { margin: 0; min-height: 100vh; background: #17171a; color: #e8e8ec; font-family: Segoe UI; user-select: none; }
+		.hidden { display: none !important; }
+		#page { max-width: 1040px; margin: 0 auto; padding: 42px 36px 80px; }
+		#header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+		#header h1 { margin: 0 0 4px; font-size: 24px; font-weight: 600; }
+		#header p { margin: 0 0 28px; color: #9a9aa5; font-size: 13px; }
+		#headerActions { display: flex; gap: 10px; flex: 0 0 auto; }
+		#cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
+		.card { position: relative; background: #232329; border: 1px solid #303038; border-radius: 12px; padding: 26px 16px 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: pointer; min-height: 152px; transition: border-color .15s, transform .15s, background .15s; }
+		.card:hover { border-color: #4cafef; background: #26262e; transform: translateY(-2px); }
+		.card.add { border-style: dashed; }
+		.card.missing { opacity: .5; }
+		.cardIcon svg { width: 46px; height: 46px; }
+		.kind-archive .cardIcon { color: #4cafef; }
+		.kind-folder .cardIcon { color: #d8b45a; }
+		.kind-add .cardIcon { color: #9a9aa5; }
+		.cardName { font-size: 14px; font-weight: 600; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+		.cardSub { font-size: 11px; color: #9a9aa5; }
+		.cardUpdate { padding: 4px 12px; font-size: 11px; border-radius: 999px; background: #173a52; border: 1px solid #2b6d99; color: #bfe3ff; cursor: pointer; }
+		.cardUpdate:hover { background: #1d4a68; }
+		.cardDelete { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border: none; border-radius: 50%; background: #3a3a44; color: #ccc; cursor: pointer; display: none; align-items: center; justify-content: center; font-size: 11px; }
+		.card:hover .cardDelete { display: flex; }
+		.cardDelete:hover { background: #e5484d; color: #fff; }
+		#overlay { position: fixed; inset: 0; background: rgba(10, 10, 12, .6); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; z-index: 100; }
+		#dialog { width: min(560px, 92vw); max-height: 86vh; overflow-y: auto; background: #232329; border: 1px solid #3a3a44; border-radius: 12px; padding: 22px 24px; }
+		#dialog h2 { margin: 0 0 16px; font-size: 17px; }
+		.choice { display: flex; gap: 14px; align-items: center; padding: 14px; border: 1px solid #303038; border-radius: 10px; cursor: pointer; margin-bottom: 10px; }
+		.choice:hover { border-color: #4cafef; background: #26262e; }
+		.choice svg { width: 34px; height: 34px; color: #4cafef; flex: 0 0 34px; }
+		.choice b { display: block; font-size: 14px; }
+		.choice span { font-size: 12px; color: #9a9aa5; }
+		.footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+		.btn { padding: 8px 16px; border: 1px solid #3a3a44; border-radius: 8px; background: #2a2a30; color: #ddd; font-size: 13px; cursor: pointer; }
+		.btn:hover { background: #343a45; }
+		.btn:disabled { opacity: .5; cursor: default; }
+		.btn.accent { background: #173a52; border-color: #2b6d99; color: #bfe3ff; }
+		.btn.accent:hover:not(:disabled) { background: #1d4a68; }
+		.btn.danger { background: #5a2027; border-color: #8a3038; color: #ffd9de; }
+		.btn.danger:hover { background: #7a2830; }
+		.dlRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 4px; border-bottom: 1px solid #2c2c34; }
+		.dlRowName { font-size: 14px; font-weight: 600; }
+		.dlRowMeta { font-size: 12px; color: #9a9aa5; margin-top: 2px; }
+		#dlName { font-size: 14px; font-weight: 600; margin-bottom: 10px; }
+		.bar { height: 10px; border-radius: 999px; background: #2a2a30; overflow: hidden; }
+		#dlBar { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, #2b8fd6, #4cafef); transition: width .25s ease; }
+		#dlStats { font-size: 12px; color: #cfcfd6; margin-top: 8px; }
+		#dlStatus { font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+		.muted { color: #9a9aa5; }
+		.small { font-size: 11px; }
+		.warn { color: #f0c36d; }
+		#dlParts { margin-top: 12px; }
+		.partRow { display: grid; grid-template-columns: 96px 1fr 48px; gap: 10px; align-items: center; margin: 6px 0; font-size: 12px; }
+		.partBar { height: 6px; border-radius: 999px; background: #2a2a30; overflow: hidden; }
+		.partFill { height: 100%; width: 0; background: #4cafef; transition: width .25s ease; }
+		.partFill.done { background: #46c07a; }
+		.partState { text-align: right; color: #9a9aa5; }
+		#diskLabel, #autoInstallLabel { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 14px; cursor: pointer; }
+		#diskWarn { font-size: 12px; color: #f0c36d; margin: 8px 0 0; }
+		#deleteText { font-size: 13px; overflow-wrap: anywhere; }
+		#busyOverlay { position: fixed; inset: 0; background: rgba(15, 15, 18, .7); display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; z-index: 90; backdrop-filter: blur(2px); }
+		#busyText { font-size: 13px; color: #cfcfd6; }
+		.spinner { width: 36px; height: 36px; border: 3px solid #444; border-top-color: #4cafef; border-radius: 50%; animation: spin .7s linear infinite; }
+		@keyframes spin { to { transform: rotate(360deg); } }
+		#pill { position: fixed; right: 16px; bottom: 16px; background: #232329; border: 1px solid #2b6d99; color: #bfe3ff; border-radius: 999px; padding: 8px 16px; font-size: 12px; cursor: pointer; z-index: 80; }
+		#pill:hover { background: #26303c; }
+		#toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: 72vw; padding: 10px 16px; border-radius: 8px; font-size: 13px; z-index: 120; overflow-wrap: anywhere; }
+		#toast.ok { background: #1d3a2a; color: #b8f0cc; }
+		#toast.error { background: #5a2027; color: #ffd9de; }
+		::-webkit-scrollbar { width: 10px; }
+		::-webkit-scrollbar-thumb { background: #505564; border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+	</style>
+</head>
+
+<body>
+	<div id="page">
+		<div id="header">
+			<div>
+				<h1>MHTML Viewer</h1>
+				<p>Pick a documentation collection, or add your own.</p>
+			</div>
+			<div id="headerActions">
+				<button class="btn accent hidden" id="appUpdateBtn" onclick="send({type:'installUpdate'})"></button>
+				<button class="btn" id="settingsBtn" title="Settings" onclick="showPanel('panelSettings')">&#9881;</button>
+			</div>
+		</div>
+		<div id="cards"></div>
+	</div>
+
+	<div id="busyOverlay" class="hidden">
+		<div class="spinner"></div>
+		<div id="busyText">Opening collection...</div>
+	</div>
+
+	<div id="overlay" class="hidden">
+		<div id="dialog">
+			<div class="panel hidden" id="panelAdd">
+				<h2>Add Docs</h2>
+				<div class="choice" onclick="chooseLocal()">
+					<span id="choiceLocalIcon"></span>
+					<div><b>Local</b><span>Pick a folder with a data archive, or mhtml + assets folders.</span></div>
+				</div>
+				<div class="choice" onclick="chooseDownload()">
+					<span id="choiceDownloadIcon"></span>
+					<div><b>Download</b><span>Download a docs collection from the built-in list.</span></div>
+				</div>
+				<div class="footer"><button class="btn" onclick="closePopup()">Cancel</button></div>
+			</div>
+
+			<div class="panel hidden" id="panelDownload">
+				<h2>Download Docs</h2>
+				<div id="downloadList"></div>
+				<div id="downloadProgress" class="hidden">
+					<div id="dlName"></div>
+					<div class="bar"><div id="dlBar"></div></div>
+					<div id="dlStats"></div>
+					<div id="dlStatus" class="muted"></div>
+					<div id="dlParts"></div>
+				</div>
+				<div class="footer">
+					<button class="btn" id="dlRefresh" onclick="send({type:'refreshCatalog'})">Refresh</button>
+					<button class="btn danger hidden" id="dlCancel" onclick="cancelDownload()">Cancel Download</button>
+					<button class="btn" id="dlClose" onclick="closePopup()">Close</button>
+				</div>
+			</div>
+
+			<div class="panel hidden" id="panelSettings">
+				<h2>Settings</h2>
+				<p id="verText" class="muted"></p>
+				<label id="autoInstallLabel"><input type="checkbox" id="autoInstall"> Auto install update</label>
+				<p class="muted small">When enabled, a new app version is downloaded and installed automatically at startup.</p>
+				<p id="settingsStatus" class="muted"></p>
+				<div class="footer">
+					<button class="btn" id="checkBtn" onclick="send({type:'checkUpdate'})">Check for updates</button>
+					<button class="btn accent hidden" id="installNowBtn" onclick="send({type:'installUpdate'})">Install update</button>
+					<button class="btn" onclick="closePopup()">Close</button>
+				</div>
+			</div>
+
+			<div class="panel hidden" id="panelDelete">
+				<h2>Delete collection</h2>
+				<p id="deleteText"></p>
+				<label id="diskLabel"><input type="checkbox" id="deleteDisk"> Also delete from disk</label>
+				<p id="diskWarn" class="hidden">The folder and all of its files will be permanently deleted.</p>
+				<div class="footer">
+					<button class="btn" onclick="closePopup()">No</button>
+					<button class="btn danger" onclick="confirmDelete()">Yes</button>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<div id="pill" class="hidden" onclick="showPanel('panelDownload')"></div>
+	<div id="toast" class="hidden"></div>
+
+	<script>
+		// C# calls initHome/updateCards/updateDownload/downloadDone/homeToast/homeBusy/updateMeta.
+		const host = chrome.webview;
+		let cards = [];
+		let catalog = [];
+		let job = null;
+		let meta = null;
+		let busy = false;
+		let deleteId = null;
+		let toastTimer = null;
+
+		const ICONS = {
+			add: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="19"/><path d="M24 15v18M15 24h18"/></svg>`,
+			folder: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13a3 3 0 0 1 3-3h9l5 6h18a3 3 0 0 1 3 3v17a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z"/></svg>`,
+			archive: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="38" height="9" rx="2"/><path d="M8 17v20a3 3 0 0 0 3 3h26a3 3 0 0 0 3-3V17"/><path d="M19 23h10"/></svg>`,
+			local: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="12" width="36" height="24" rx="3"/><path d="M6 28h36"/><circle cx="13" cy="32" r="1.6"/><circle cx="19" cy="32" r="1.6"/></svg>`,
+			download: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M24 7v22M14 21l10 10 10-10"/><path d="M8 39h32"/></svg>`
+		};
+		document.getElementById("choiceLocalIcon").innerHTML = ICONS.local;
+		document.getElementById("choiceDownloadIcon").innerHTML = ICONS.download;
+
+		function send(msg) { host.postMessage(msg); }
+
+		function initHome(cardsData, catalogData, jobData, metaData) {
+			cards = cardsData || [];
+			catalog = catalogData || [];
+			job = jobData || null;
+			meta = metaData || null;
+			homeBusy(false);
+			renderCards();
+			renderMeta();
+			if (job) showPanel("panelDownload"); else closePopup();
+		}
+
+		function updateCards(cardsData) {
+			cards = cardsData || [];
+			renderCards();
+			renderDownloadList();
+		}
+
+		function updateCatalog(catalogData) {
+			catalog = catalogData || [];
+			renderDownloadList();
+		}
+
+		function updateMeta(metaData) {
+			meta = metaData || null;
+			renderMeta();
+		}
+
+		function renderMeta() {
+			const ub = document.getElementById("appUpdateBtn");
+			if (meta && meta.updateProgress >= 0) {
+				ub.classList.remove("hidden");
+				ub.disabled = true;
+				ub.textContent = "Updating... " + Math.round(meta.updateProgress * 100) + "%";
+			} else if (meta && meta.updateVersion) {
+				ub.classList.remove("hidden");
+				ub.disabled = false;
+				ub.textContent = "\u2b06 Update to v" + meta.updateVersion;
+			} else {
+				ub.classList.add("hidden");
+			}
+			document.getElementById("verText").textContent = "Current version: " + (meta ? meta.version : "?");
+			document.getElementById("autoInstall").checked = !!(meta && meta.autoInstall);
+			const cb = document.getElementById("checkBtn");
+			cb.disabled = !!(meta && (meta.checking || meta.updateProgress >= 0));
+			cb.textContent = meta && meta.checking ? "Checking..." : "Check for updates";
+			const ib = document.getElementById("installNowBtn");
+			ib.classList.toggle("hidden", !(meta && meta.updateVersion));
+			ib.disabled = !!(meta && meta.updateProgress >= 0);
+			document.getElementById("settingsStatus").textContent = !meta ? ""
+				: meta.checking ? "Checking for updates..."
+				: meta.updateVersion ? "Update available: v" + meta.updateVersion + (meta.autoInstall ? " (auto install on)" : "")
+				: "You are up to date.";
+			renderDownloadList();
+		}
+
+		function renderCards() {
+			const wrap = document.getElementById("cards");
+			wrap.innerHTML = "";
+			for (const card of cards) {
+				const el = document.createElement("div");
+				el.className = "card kind-" + card.kind + (card.missing ? " missing" : "");
+				const icon = document.createElement("div");
+				icon.className = "cardIcon";
+				icon.innerHTML = ICONS[card.kind] || ICONS.folder;
+				const name = document.createElement("div");
+				name.className = "cardName";
+				name.textContent = card.name;
+				name.title = card.name;
+				const sub = document.createElement("div");
+				sub.className = "cardSub";
+				sub.textContent = card.kind === "add" ? "Local or Download"
+					: (card.kind === "archive" ? "Archive" : "Folder")
+					+ (card.source === "local" ? " \u00b7 Local" : card.source === "download" ? " \u00b7 Download" : "")
+					+ (card.missing ? " \u00b7 Missing" : "");
+				el.appendChild(icon); el.appendChild(name); el.appendChild(sub);
+				if (card.update) {
+					const up = document.createElement("button");
+					up.className = "cardUpdate";
+					up.textContent = "\u27f3 Update";
+					up.onclick = e => { e.stopPropagation(); showPanel("panelDownload"); send({ type: "updateDoc", id: card.id }); };
+					el.appendChild(up);
+				}
+				if (!card.internal && card.kind !== "add") {
+					const del = document.createElement("button");
+					del.className = "cardDelete";
+					del.title = "Delete";
+					del.textContent = "\u2715";
+					del.onclick = e => { e.stopPropagation(); askDelete(card); };
+					el.appendChild(del);
+				}
+				el.onclick = () => {
+					if (busy) return;
+					if (card.kind === "add") { showPanel("panelAdd"); return; }
+					if (card.missing) { homeToast("\"" + card.name + "\" is missing on disk. Delete it or restore the folder.", true); return; }
+					send({ type: "openDoc", id: card.id });
+				};
+				wrap.appendChild(el);
+			}
+		}
+
+		function chooseLocal() { closePopup(); send({ type: "addLocal" }); }
+		function chooseDownload() { renderDownloadList(); showPanel("panelDownload"); }
+
+		function renderDownloadList() {
+			const list = document.getElementById("downloadList");
+			list.innerHTML = "";
+			for (const entry of catalog) {
+				const row = document.createElement("div");
+				row.className = "dlRow";
+				const info = document.createElement("div");
+				const nm = document.createElement("div"); nm.className = "dlRowName"; nm.textContent = entry.name;
+				const metaEl = document.createElement("div"); metaEl.className = "dlRowMeta";
+				const total = entry.parts.reduce((s, p) => s + (p.size || 0), 0);
+				metaEl.textContent = entry.parts.length + " parts" + (total ? " \u00b7 " + formatBytes(total) : "");
+				info.appendChild(nm); info.appendChild(metaEl);
+				const btn = document.createElement("button");
+				btn.className = "btn accent";
+				const upd = meta ? meta.docUpdates.find(u => u.catalogId === entry.id) : null;
+				const added = cards.some(c => c.catalogId === entry.id);
+				if (upd) {
+					btn.textContent = "Update";
+					btn.disabled = !!job;
+					btn.onclick = () => send({ type: "updateDoc", id: upd.docId });
+				} else if (added) {
+					btn.textContent = "Added \u2713";
+					btn.disabled = true;
+				} else {
+					btn.textContent = "Download";
+					btn.disabled = !!job;
+					btn.onclick = () => send({ type: "startDownload", id: entry.id });
+				}
+				row.appendChild(info); row.appendChild(btn);
+				list.appendChild(row);
+			}
+			if (!catalog.length) list.innerHTML = '<p class="muted">No downloads configured.</p>';
+		}
+
+		function updateDownload(j) { job = j; renderJob(); }
+
+		function renderJob() {
+			const listEl = document.getElementById("downloadList");
+			const progEl = document.getElementById("downloadProgress");
+			const cancelBtn = document.getElementById("dlCancel");
+			const pill = document.getElementById("pill");
+			if (!job) {
+				listEl.classList.remove("hidden");
+				progEl.classList.add("hidden");
+				cancelBtn.classList.add("hidden");
+				pill.classList.add("hidden");
+				renderDownloadList();
+				return;
+			}
+			listEl.classList.add("hidden");
+			progEl.classList.remove("hidden");
+			cancelBtn.classList.remove("hidden");
+			const pct = job.total > 0 ? Math.min(100, job.done * 100 / job.total) : 0;
+			document.getElementById("dlName").textContent = job.name;
+			document.getElementById("dlBar").style.width = pct.toFixed(1) + "%";
+			let stats = pct.toFixed(1) + "%  \u00b7  " + formatBytes(job.done) + " / " + formatBytes(job.total);
+			if (job.speed > 0 && job.status === "downloading") {
+				stats += "  \u00b7  " + formatBytes(job.speed) + "/s";
+				stats += "  \u00b7  ETA " + formatEta(Math.max(0, Math.round((job.total - job.done) / job.speed)));
+			}
+			document.getElementById("dlStats").textContent = stats;
+			const statusEl = document.getElementById("dlStatus");
+			statusEl.textContent = job.message || (job.status === "downloading" ? "Downloading..." : job.status);
+			statusEl.className = (job.status === "retrying" || job.status === "waiting") ? "warn" : "muted";
+			const partsEl = document.getElementById("dlParts");
+			partsEl.innerHTML = "";
+			for (const p of job.parts) {
+				const row = document.createElement("div"); row.className = "partRow";
+				const nm = document.createElement("span"); nm.textContent = p.name;
+				const bar = document.createElement("div"); bar.className = "partBar";
+				const fill = document.createElement("div"); fill.className = "partFill";
+				const pp = p.size > 0 ? Math.min(100, p.done * 100 / p.size) : (p.state === "done" ? 100 : 0);
+				fill.style.width = pp.toFixed(1) + "%";
+				if (p.state === "done") fill.classList.add("done");
+				bar.appendChild(fill);
+				const st = document.createElement("span"); st.className = "partState";
+				st.textContent = p.state === "done" ? "\u2713" : p.state === "error" ? "retry" : pp.toFixed(0) + "%";
+				row.appendChild(nm); row.appendChild(bar); row.appendChild(st);
+				partsEl.appendChild(row);
+			}
+			pill.textContent = "\u2b07 " + job.name + " \u00b7 " + pct.toFixed(0) + "%";
+			pill.classList.toggle("hidden", !document.getElementById("overlay").classList.contains("hidden"));
+		}
+
+		function cancelDownload() { send({ type: "cancelDownload" }); }
+
+		function downloadDone(name, error) {
+			job = null;
+			renderJob();
+			if (error === "canceled") homeToast("Download canceled. Partial files are kept, so it can resume later.", false);
+			else if (error) homeToast("Download failed: " + error, true);
+			else { homeToast("\"" + name + "\" downloaded and added to the list.", false); closePopup(); }
+		}
+
+		function askDelete(card) {
+			deleteId = card.id;
+			document.getElementById("deleteText").textContent = "Remove \"" + card.name + "\" from the list?";
+			document.getElementById("deleteDisk").checked = false;
+			document.getElementById("diskWarn").classList.add("hidden");
+			showPanel("panelDelete");
+		}
+
+		function confirmDelete() {
+			if (!deleteId) return;
+			send({ type: "deleteDoc", id: deleteId, disk: document.getElementById("deleteDisk").checked });
+			deleteId = null;
+			closePopup();
+		}
+
+		function showPanel(id) {
+			document.getElementById("overlay").classList.remove("hidden");
+			document.querySelectorAll(".panel").forEach(p => p.classList.add("hidden"));
+			document.getElementById(id).classList.remove("hidden");
+			document.getElementById("pill").classList.add("hidden");
+			if (id === "panelDownload") renderJob();
+			if (id === "panelSettings") renderMeta();
+		}
+
+		function closePopup() {
+			document.getElementById("overlay").classList.add("hidden");
+			document.querySelectorAll(".panel").forEach(p => p.classList.add("hidden"));
+			document.getElementById("pill").classList.toggle("hidden", !job);
+		}
+
+		function homeBusy(on) {
+			busy = !!on;
+			document.getElementById("busyOverlay").classList.toggle("hidden", !busy);
+		}
+
+		function homeToast(msg, isError) {
+			const t = document.getElementById("toast");
+			t.textContent = msg;
+			t.className = isError ? "error" : "ok";
+			if (toastTimer) clearTimeout(toastTimer);
+			toastTimer = setTimeout(() => { t.className = "hidden"; }, 5000);
+		}
+
+		function formatBytes(n) {
+			if (!n || n < 0) return "0 B";
+			if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB";
+			if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
+			if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+			return n + " B";
+		}
+
+		function formatEta(s) {
+			if (s >= 3600) return Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m";
+			if (s >= 60) return Math.floor(s / 60) + "m " + (s % 60) + "s";
+			return s + "s";
+		}
+
+		document.getElementById("deleteDisk").addEventListener("change", e => {
+			document.getElementById("diskWarn").classList.toggle("hidden", !e.target.checked);
+		});
+		document.getElementById("autoInstall").addEventListener("change", e => {
+			send({ type: "setAutoInstall", value: e.target.checked });
+		});
+		document.getElementById("overlay").addEventListener("mousedown", e => {
+			if (e.target === e.currentTarget) closePopup();
+		});
+		document.addEventListener("keydown", e => { if (e.key === "Escape") closePopup(); });
+	</script>
+</body>
+
+</html>
