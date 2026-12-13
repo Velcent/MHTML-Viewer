@@ -4,26 +4,30 @@
 		<Version>2.26.12126</Version>
 		<FileVersion>2.26.12126</FileVersion>
 		<InformationalVersion>2.26.12126</InformationalVersion>
-		<Description>A simple MHTML viewer using WebView2.</Description>
+		<Description>A simple MHTML viewer using WebView2 (Windows) and Android WebView (Android).</Description>
 
 		<OutputType>Exe</OutputType>
-		<TargetFrameworks>net11.0-windows;net11.0</TargetFrameworks>
+		<TargetFrameworks>net11.0-windows;net11.0;net11.0-android</TargetFrameworks>
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<NoWarn>$(NoWarn);IL2026;IL2104</NoWarn>
 		<PublishTrimmed>true</PublishTrimmed>
 		<TrimMode>partial</TrimMode>
-		<PublishSingleFile>true</PublishSingleFile>
 		<SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
 		<PublishReadyToRun>false</PublishReadyToRun>
-		<EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
-		<IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
 		<DebugType>none</DebugType>
 		<DebugSymbols>false</DebugSymbols>
 		<DebuggerSupport>false</DebuggerSupport>
 		<InvariantGlobalization>true</InvariantGlobalization>
 		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+	</PropertyGroup>
+
+	<!-- Single-file hanya untuk desktop/console; Android punya format APK sendiri. -->
+	<PropertyGroup Condition="'$(TargetFramework)' != 'net11.0-android'">
+		<PublishSingleFile>true</PublishSingleFile>
+		<EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+		<IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
 	</PropertyGroup>
 
 	<PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-windows'">
@@ -32,8 +36,29 @@
 		<ApplicationIcon>src\Resources\app.ico</ApplicationIcon>
 	</PropertyGroup>
 
-	<ItemGroup Condition="'$(TargetFramework)' == 'net11.0-windows'">
-		<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+	<PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-android'">
+		<SupportedOSPlatformVersion>30</SupportedOSPlatformVersion>
+		<ApplicationId>com.velcent.MHTMLViewer</ApplicationId>
+		<ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+		<ApplicationVersion>22612126</ApplicationVersion>
+		<AndroidManifest>src\Android\AndroidManifest.xml</AndroidManifest>
+		<AndroidPackageFormat>apk</AndroidPackageFormat>
+		<RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+		<AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+		<!-- Matikan SEMUA glob default (Compile/None/Content/EmbeddedResource + AndroidAsset/AndroidResource) -->
+		<EnableDefaultItems>false</EnableDefaultItems>
+		<!-- Matikan SEMUA glob bawaan Android (Assets\**, Resources\**, lib\**, dll.) -->
+		<!-- <EnableDefaultAndroidItems>false</EnableDefaultAndroidItems> -->
+		<!-- Matikan glob EmbeddedResource bawaan (**\*.resx): hanya daftar Include eksplisit yang dipakai -->
+		<EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
+		<!-- Rilis: aktifkan signing sendiri
+		<AndroidKeyStore>true</AndroidKeyStore>
+		<AndroidSigningKeyStore>velcent.keystore</AndroidSigningKeyStore>
+		<AndroidSigningKeyAlias>velcent</AndroidSigningKeyAlias>
+		-->
+	</PropertyGroup>
+
+	<ItemGroup Condition="'$(TargetFramework)' == 'net11.0-windows' Or '$(TargetFramework)' == 'net11.0-android'">
 		<PackageReference Include="SharpCompress" Version="0.50.12" />
 		<EmbeddedResource Include="src\Resources\app.ico" />
 		<EmbeddedResource Include="src\Web\TitleBar.html" />
@@ -51,16 +76,35 @@
 		<EmbeddedResource Include="src\Web\Scripts\EpicFiltersToggle.js" />
 		<EmbeddedResource Include="src\Web\Scripts\ToggleSideBar.js" />
 		<EmbeddedResource Include="src\Web\HomePage.html" />
-		<TrimmerRootAssembly Include="Microsoft.Web.WebView2.Core" />
 		<TrimmerRootAssembly Include="SharpCompress" />
 	</ItemGroup>
 
-	<ItemGroup Condition="'$(TargetFramework)' != 'net11.0-windows'">
-		<Compile Remove="src\Windows\WebView.cs" />
-		<Compile Remove="src\Windows\WebView.Archive.cs" />
-		<Compile Remove="src\Windows\WebView.Home.cs" />
-		<Compile Remove="src\Windows\FolderPicker.cs" />
-		<Compile Remove="src\Windows\Native.cs" />
+	<ItemGroup Condition="'$(TargetFramework)' == 'net11.0-windows'">
+		<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+		<TrimmerRootAssembly Include="Microsoft.Web.WebView2.Core" />
+	</ItemGroup>
+	<!-- Android: buang SEMUA item pengemasan dari sumber apa pun (glob, import, paket). -->
+	<!-- <ItemGroup Condition="'$(TargetFramework)' == 'net11.0-android'">
+		<AndroidAsset Remove="**\*" />
+		<AndroidResource Remove="**\*" />
+		<AndroidJavaSource Remove="**\*" />
+		<AndroidEnvironment Remove="**\*" />
+		<AndroidLibrary Remove="**\*" />
+		<AndroidAarLibrary Remove="**\*" />
+		<AndroidNativeLibrary Remove="**\*" />
+		<EmbeddedNativeLibrary Remove="**\*" />
+	</ItemGroup> -->
+	<ItemGroup Condition="'$(TargetFramework)' == 'net11.0-android'">
+		<AndroidResource Include="src\Android\Resources\mipmap-anydpi-v26\ic_launcher.xml" />
+		<AndroidResource Include="src\Android\Resources\drawable\ic_launcher_foreground.xml" />
+		<AndroidResource Include="src\Android\Resources\values\colors.xml" />
+	</ItemGroup>
+
+	<ItemGroup Condition="'$(TargetFramework)' == 'net11.0-windows'">
+		<Compile Include="src\**\*.cs" Exclude="src\Android\**\*.cs" />
+	</ItemGroup>
+	<ItemGroup Condition="'$(TargetFramework)' == 'net11.0-android'">
+		<Compile Include="src\**\*.cs" Exclude="src\Windows\**\*.cs" />
 	</ItemGroup>
 
 	<Target Name="RemoveUnusedWebView2WpfReference" BeforeTargets="ResolveAssemblyReferences" Condition="'$(TargetFramework)' == 'net11.0-windows'">
@@ -70,7 +114,7 @@
 		</ItemGroup>
 	</Target>
 
-	<Target Name="RemoveUnusedSelfContainedPublishFiles" BeforeTargets="_ComputeFilesToBundle;_ComputeResolvedFilesToPublishTypes">
+	<Target Name="RemoveUnusedSelfContainedPublishFiles" BeforeTargets="_ComputeFilesToBundle;_ComputeResolvedFilesToPublishTypes" Condition="'$(TargetFramework)' != 'net11.0-android'">
 		<ItemGroup>
 			<ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
 				Condition="
@@ -81,5 +125,12 @@
 					$([System.String]::Copy('%(ResolvedFileToPublish.Filename)').StartsWith('mscordaccore'))" />
 		</ItemGroup>
 	</Target>
+
+	<!-- <Target Name="EnsureNoWorkspaceAssets" BeforeTargets="_Aapt2Link;_Aapt2Compile;_BuildApk;_CopyAndroidAssets">
+		<ItemGroup>
+			<AndroidAsset Remove="@(AndroidAsset)" />
+		</ItemGroup>
+		<Message Importance="high" Text="AndroidAsset stripped; remaining: @(AndroidAsset)" />
+	</Target> -->
 
 </Project>

@@ -1,25 +1,19 @@
-using System.Text;
-using Microsoft.Web.WebView2.Core;
+/// <summary>Hasil resolve resource netral-platform: stream langsung, atau path entri arsip.</summary>
+internal sealed record ResourcePayload(string ContentType, Stream? Data, string? ArchivePath);
 
 /// <summary>
-/// Archive-backed workspace support for the shell: opens data/data.7z (or split volumes),
-/// builds the data/data-cache.bin startup index, and streams documents/media to WebView2.
+/// Workspace berbasis arsip + resolver resource. Glue penyajian response (deferral WebView2 vs
+/// WebResourceResponse Android) ada di partial platform; logika resolve SATU di sini.
 /// </summary>
 internal sealed partial class WebView {
 	SevenZipDataSource? archiveSource;
 
-	/// <summary>
-	/// Strict source selection: with an archive only archive entries exist; without one only loose files.
-	/// </summary>
 	bool WorkspaceFileExists(string fullPath) {
 		return archiveSource != null
 			? archiveSource.Contains(ToWorkspacePath(fullPath))
 			: File.Exists(fullPath);
 	}
 
-	/// <summary>
-	/// Loads the optional asset manifest from disk or from inside the archive.
-	/// </summary>
 	Dictionary<string, OfflineAsset> LoadOfflineAssets() {
 		if (archiveSource != null) {
 			foreach (string candidate in new[] { "assets/mhtml-uuid.tsv", "mhtml/mhtml-uuid.tsv" }) {
@@ -30,70 +24,43 @@ internal sealed partial class WebView {
 			}
 			return new Dictionary<string, OfflineAsset>(StringComparer.Ordinal);
 		}
-
 		return OfflineAssetIndex.Load(Path.Combine(workspaceRoot, "assets", "mhtml-uuid.tsv"), workspaceRoot);
 	}
 
-	/// <summary>
-	/// Loads the pre-built startup cache that ships inside the data archive at
-	/// assets/viewer-cache.bin. The archive is treated as read-only: a miss rebuilds
-	/// the index in memory instead of writing a cache file next to the volumes.
-	/// </summary>
 	bool TryLoadArchiveCache(out ViewerCacheData cache) {
 		cache = default!;
 		if (archiveSource == null) return false;
-
 		const string archiveCachePath = "assets/viewer-cache.bin";
 		if (!archiveSource.Contains(archiveCachePath)) return false;
-
 		try {
 			using var stream = new MemoryStream(archiveSource.ReadAllBytes(archiveCachePath), writable: false);
 			if (!ViewerCacheStore.TryLoad(stream, out cache)) return false;
-
-			// Cheap staleness guard: the cached first document must still exist in the archive.
 			if (!string.IsNullOrWhiteSpace(cache.FirstFile) && !archiveSource.Contains(cache.FirstFile)) {
 				cache = default!;
 				return false;
 			}
 			return true;
-		} catch {
-			cache = default!;
-			return false;
-		}
+		} catch { cache = default!; return false; }
 	}
 
-	/// <summary>
-	/// First-run index build for archive mode: one sequential archive pass for snapshot headers,
-	/// then the shared tree/link builders over the merged loose + archive file list.
-	/// </summary>
 	async Task<ViewerCacheData> BuildArchiveCacheAsync() {
 		await ShowTitleLoading(62, "Scanning Archive (first run)...");
 		var progress = new Progress<int>(percent => {
 			_ = ShowTitleLoading(62 + percent * 24 / 100, $"Scanning Archive... {percent}%");
 		});
 		Dictionary<string, string> prefixes = await Task.Run(() => archiveSource!.ScanSnapshotHeaders(progress));
-
 		await ShowTitleLoading(87, "Building Link Index...");
 		List<string> files = await Task.Run(() => EnumerateWorkspaceDocuments().ToList());
 		Dictionary<string, string> links = await Task.Run(() =>
 			ContentLocationIndexBuilder.BuildFromFiles(files, workspaceRoot, file => ReadSnapshotPrefix(file, prefixes)));
-		foreach (var kv in links) {
-			contentLocationMap.TryAdd(kv.Key, kv.Value);
-		}
-
+		foreach (var kv in links) contentLocationMap.TryAdd(kv.Key, kv.Value);
 		await ShowTitleLoading(93, "Building File Tree...");
 		List<Node> tree = await Task.Run(() => DocumentTreeBuilder.BuildFromFiles(files, baseRoot, workspaceRoot));
 		string first = DocumentTreeBuilder.FindFirstTreePath(tree);
-		return new ViewerCacheData(
-			first,
-			tree,
-			contentLocationMap.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)
-		);
+		return new ViewerCacheData(first, tree,
+			contentLocationMap.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase));
 	}
 
-	/// <summary>
-	/// Merged document list: loose files win over archive entries with the same relative path.
-	/// </summary>
 	IEnumerable<string> EnumerateWorkspaceDocuments() {
 		if (archiveSource == null) yield break;
 		foreach (string relative in archiveSource.EnumerateFiles()) {
@@ -103,30 +70,22 @@ internal sealed partial class WebView {
 		}
 	}
 
-	string? ReadSnapshotPrefix(string file, Dictionary<string, string> archivePrefixes) {
-		return archivePrefixes.TryGetValue(ToWorkspacePath(file), out string? prefix) ? prefix : null;
-	}
+	string? ReadSnapshotPrefix(string file, Dictionary<string, string> archivePrefixes) =>
+		archivePrefixes.TryGetValue(ToWorkspacePath(file), out string? prefix) ? prefix : null;
 
-	/// <summary>
-	/// Resolves /document/{version}/{relative} URLs (relative links/assets inside archive-served
-	/// HTML) against the current document's folder. Returns false for the synthetic root itself.
-	/// </summary>
 	bool TryResolveSiblingPath(string url, out string file, out string fragment) {
 		file = string.Empty;
 		fragment = string.Empty;
 		if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
 		if (!uri.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase)) return false;
-
 		const string prefix = "/document/";
 		string path = uri.AbsolutePath;
 		if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
 		int slash = path.IndexOf('/', prefix.Length);
 		if (slash < 0) return false;
-
 		string rest = Uri.UnescapeDataString(path[(slash + 1)..]);
 		if (rest.Length == 0 || rest.Equals("index.html", StringComparison.OrdinalIgnoreCase)) return false;
 		fragment = uri.Fragment.Length > 1 ? uri.Fragment[1..] : string.Empty;
-
 		string dir = string.Empty;
 		if (currentFilePath.Length > 0) {
 			dir = (Path.GetDirectoryName(currentFilePath.Replace('/', Path.DirectorySeparatorChar)) ?? string.Empty)
@@ -134,64 +93,99 @@ internal sealed partial class WebView {
 		}
 		string candidate = dir.Length > 0 ? dir + "/" + rest : rest;
 		if (!TryResolveWorkspacePath(candidate, out string fullPath)) return false;
-
 		if (!WorkspaceFileExists(fullPath)) return false;
 		file = ToWorkspacePath(fullPath);
 		return true;
 	}
 
-	/// <summary>
-	/// Serves media.local in archive mode (no folder mapping): loose files first, then archive entries.
-	/// </summary>
-	async Task ServeLocalMediaAsync(CoreWebView2WebResourceRequestedEventArgs e) {
-		if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri)) return;
+	// ===== Resolver netral: dipakai event WebView2 (Windows) & InterceptRequest (Android) =====
+
+	public bool TryResolveResource(string url, out ResourcePayload payload) {
+		payload = default!;
+		if (IsLocalMediaUrl(url)) return TryResolveMedia(url, out payload);
+		var document = currentDocument;
+		if (document == null) return false;
+		if (!TryResolveDocumentResource(url, document, out var resource)) return false;
+
+		if (resource.FilePath != null) {
+			if (archiveSource != null) {
+				if (!archiveSource.Contains(resource.FilePath)) return false;
+				payload = new ResourcePayload(resource.ContentType, null, resource.FilePath);
+				return true;
+			}
+			if (!TryResolveWorkspacePath(resource.FilePath, out string filePath) || !File.Exists(filePath)) return false;
+#if ANDROID
+			if (resource.ContentType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase)) {
+				payload = new ResourcePayload(resource.ContentType,
+					new MemoryStream(WebMessageBridge.InjectShimBytes(File.ReadAllBytes(filePath))), null);
+				return true;
+			}
+#endif
+			payload = new ResourcePayload(resource.ContentType,
+				new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan), null);
+			return true;
+		}
+
+		byte[] bytes = resource.Bytes!;
+#if ANDROID
+		if (resource.ContentType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase))
+			bytes = WebMessageBridge.InjectShimBytes(bytes);
+#endif
+		payload = new ResourcePayload(resource.ContentType, new MemoryStream(bytes, writable: false), null);
+		return true;
+	}
+
+	bool TryResolveMedia(string url, out ResourcePayload payload) {
+		payload = default!;
+		if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
 		string relativePath = Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/')).Replace('/', Path.DirectorySeparatorChar);
-		if (!TryResolveWorkspacePath(relativePath, out string fullPath)) return;
-
+		if (!TryResolveWorkspacePath(relativePath, out string fullPath)) return false;
 		string relative = ToWorkspacePath(fullPath);
-		if (archiveSource != null && archiveSource.Contains(relative)) {
-			await ServeArchiveEntryAsync(e, relative, GetMime(fullPath));
-			return;
+		if (archiveSource != null) {
+			if (!archiveSource.Contains(relative)) return false;
+			payload = new ResourcePayload(GetMime(fullPath), null, relative);
+			return true;
 		}
-
-		e.Response = viewerWeb!.Environment.CreateWebResourceResponse(
-			new MemoryStream(Array.Empty<byte>(), writable: false), 404, "Not Found", "Content-Type: text/plain");
+#if ANDROID
+		if (!File.Exists(fullPath)) return false;
+		payload = new ResourcePayload(GetMime(fullPath),
+			new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan), null);
+		return true;
+#elif WINDOWS
+		return false; // Windows loose mode: dilayani folder mapping media.local
+#endif
 	}
 
-	/// <summary>
-	/// Streams an archive entry into a WebView2 response. The deferral keeps the request alive
-	/// while decompression runs on the thread pool instead of blocking the UI thread.
-	/// </summary>
-	async Task ServeArchiveEntryAsync(CoreWebView2WebResourceRequestedEventArgs e, string relativePath, string contentType) {
-		CoreWebView2Deferral deferral = e.GetDeferral();
-		try {
-			Stream stream = await Task.Run(() => archiveSource!.OpenRead(relativePath));
-			RespondWithStream(e, stream, contentType);
-		} catch {
-			e.Response = viewerWeb!.Environment.CreateWebResourceResponse(
-				new MemoryStream(Array.Empty<byte>(), writable: false), 404, "Not Found", "Content-Type: text/plain");
-		} finally {
-			deferral.Complete();
+	bool TryResolveDocumentResource(string requestUrl, LoadedDocument document, out ResourceEntry resource) {
+		resource = default!;
+		int fragmentIndex = requestUrl.IndexOf('#');
+		if (fragmentIndex >= 0) requestUrl = requestUrl[..fragmentIndex];
+		if (Uri.TryCreate(requestUrl, UriKind.Absolute, out var uri) &&
+			uri.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase) &&
+			uri.AbsolutePath.StartsWith("/document/", StringComparison.OrdinalIgnoreCase)) {
+			if (TryResolveSiblingPath(requestUrl, out string siblingFile, out _)) {
+				resource = new ResourceEntry(GetMime(siblingFile), null, siblingFile);
+				return true;
+			}
+			resource = new ResourceEntry("text/html; charset=utf-8", document.HtmlBytes, null);
+			return true;
 		}
+		string cidPrefix = $"https://{DocumentResourceHost}/cid/";
+		if (requestUrl.StartsWith(cidPrefix, StringComparison.OrdinalIgnoreCase)) {
+			string cid = Uri.UnescapeDataString(requestUrl[cidPrefix.Length..]);
+			return document.ResourcesByCid.TryGetValue(cid, out resource!);
+		}
+		return document.ResourcesByUrl.TryGetValue(requestUrl, out resource!);
 	}
 
-	void RespondWithStream(CoreWebView2WebResourceRequestedEventArgs e, Stream stream, string contentType) {
-		long length = stream.Length;
-		string? rangeHeader = null;
-		try {
-			if (e.Request.Headers.Contains("Range")) rangeHeader = e.Request.Headers.GetHeader("Range");
-		} catch {
-			// Header access is best-effort; fall back to a full response.
+	LoadedDocument LoadDocument(string file) {
+		if (!TryResolveWorkspacePath(file, out string fullPath))
+			throw new InvalidOperationException($"Document path is outside the workspace: {file}");
+		if (archiveSource != null) {
+			using var stream = new MemoryStream(archiveSource.ReadAllBytes(file), writable: false);
+			return MhtmlDocumentLoader.Load(stream, offlineAssets, DocumentResourceHost);
 		}
-
-		if (TryParseRange(rangeHeader, length, out long start, out long end)) {
-			long count = end - start + 1;
-			string headers = $"Content-Type: {contentType}\r\nAccess-Control-Allow-Origin: *\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{length}\r\nContent-Length: {count}";
-			e.Response = viewerWeb!.Environment.CreateWebResourceResponse(new PartialReadStream(stream, start, count), 206, "Partial Content", headers);
-		} else {
-			string headers = $"Content-Type: {contentType}\r\nAccess-Control-Allow-Origin: *\r\nAccept-Ranges: bytes\r\nContent-Length: {length}";
-			e.Response = viewerWeb!.Environment.CreateWebResourceResponse(stream, 200, "OK", headers);
-		}
+		return MhtmlDocumentLoader.Load(fullPath, offlineAssets, DocumentResourceHost);
 	}
 
 	static bool TryParseRange(string? rangeHeader, long length, out long start, out long end) {
@@ -199,13 +193,11 @@ internal sealed partial class WebView {
 		end = length - 1;
 		if (string.IsNullOrWhiteSpace(rangeHeader) || length <= 0) return false;
 		if (!rangeHeader.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase)) return false;
-
 		string spec = rangeHeader["bytes=".Length..].Trim();
 		int comma = spec.IndexOf(',');
 		if (comma >= 0) spec = spec[..comma];
 		int dash = spec.IndexOf('-');
 		if (dash < 0) return false;
-
 		string from = spec[..dash].Trim();
 		string to = spec[(dash + 1)..].Trim();
 		if (from.Length == 0) {
@@ -214,7 +206,6 @@ internal sealed partial class WebView {
 			end = length - 1;
 			return true;
 		}
-
 		if (!long.TryParse(from, out start) || start < 0 || start >= length) return false;
 		end = to.Length == 0 ? length - 1 : Math.Min(long.TryParse(to, out long parsed) ? parsed : length - 1, length - 1);
 		return end >= start;

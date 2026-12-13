@@ -1,18 +1,12 @@
-using System.Reflection;
-using System.Runtime.InteropServices;
-using System.Text.Json;
 using System.Diagnostics;
+using System.Reflection;
+using System.Text.Json;
 
 /// <summary>
-/// App self-update (GitHub releases/latest → MHTML-Viewer.msi), the settings state,
-/// and docs-collection update detection via data.json vs catalog sha256.
+/// App self-update (GitHub releases/latest → MSI di Windows / APK di Android), settings,
+/// dan deteksi update koleksi via data.json vs sha256 katalog. Logika HEAD, satu sumber.
 /// </summary>
 internal sealed partial class WebView {
-	const uint WmCloseMessage = 0x0010;
-
-	[DllImport("user32.dll", EntryPoint = "PostMessageW")]
-	static extern bool PostWin32Message(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
 	AppUpdateInfo? appUpdate;
 	bool isCheckingUpdate;
 	bool isDownloadingUpdate;
@@ -20,7 +14,7 @@ internal sealed partial class WebView {
 	string appUpdateStatus = "";
 	CancellationTokenSource? appUpdateCts;
 	List<DocUpdateInfo> docUpdates = new();
-	string? pendingUpdateMsi;
+	string? pendingUpdateMsi;      // nama field dipertahankan dari HEAD (di Android isinya path APK)
 	string? pendingUpdateVersion;
 	bool UpdateReady => pendingUpdateMsi != null && File.Exists(pendingUpdateMsi);
 	const int MaxAutoInstallAttempts = 3;
@@ -55,17 +49,18 @@ internal sealed partial class WebView {
 				break;
 			}
 			case "checkUpdate": await CheckForUpdatesAsync(manual: true); break;
-			case "installUpdate":
-				await InstallAppUpdateAsync(auto: false);
-				break;
-			case "restartUpdate":
-				RestartAndInstallUpdate();
-				break;
-			case "cancelUpdate":
-				appUpdateCts?.Cancel();
-				break;
+			case "installUpdate": await InstallAppUpdateAsync(auto: false); break;
+			case "restartUpdate": RestartAndInstallUpdate(); break;
+			case "cancelUpdate": appUpdateCts?.Cancel(); break;
 			case "openReleases":
+#if WINDOWS
 				Process.Start(new ProcessStartInfo { FileName = AppUpdateService.ManualDownloadUrl, UseShellExecute = true });
+#elif ANDROID
+				var intent = new Android.Content.Intent(Android.Content.Intent.ActionView,
+					Android.Net.Uri.Parse(AppUpdateService.ManualDownloadUrl));
+				intent.SetFlags(Android.Content.ActivityFlags.NewTask);
+				Native.Activity.StartActivity(intent);
+#endif
 				break;
 			case "setAutoInstall":
 				State.Current.AutoInstallUpdate = msg.GetProperty("value").GetBoolean();
@@ -107,11 +102,7 @@ internal sealed partial class WebView {
 		try { await viewerWeb.ExecuteScriptAsync($"updateCatalog({json});"); } catch { }
 	}
 
-	/// <summary>
-	/// Recomputes which downloaded collections have a newer catalog sha256.
-	/// a collection has an update ONLY when EVERY catalog part hash
-	/// differs from the downloaded data.json. Any single matching hash = not updated.
-	/// </summary>
+	/// <summary>Update ada HANYA kalau SEMUA hash part katalog beda dari data.json; maintenance dilewati.</summary>
 	void RefreshDocsUpdates() {
 		docUpdates = new List<DocUpdateInfo>();
 		foreach (DocEntry doc in State.Current.Docs) {
@@ -132,14 +123,11 @@ internal sealed partial class WebView {
 				anyComparable = true;
 				if (local != null && !string.IsNullOrEmpty(local.Sha256) &&
 					local.Sha256.Equals(part.Sha256, StringComparison.OrdinalIgnoreCase)) {
-					allDifferent = false; // satu hash saja masih sama = belum update
+					allDifferent = false;
 					break;
 				}
 			}
-
-			if (anyComparable && allDifferent) {
-				docUpdates.Add(new DocUpdateInfo(doc.Id, entry.Id, doc.Name));
-			}
+			if (anyComparable && allDifferent) docUpdates.Add(new DocUpdateInfo(doc.Id, entry.Id, doc.Name));
 		}
 	}
 
@@ -220,7 +208,7 @@ internal sealed partial class WebView {
 				appUpdateStatus = p.Status;
 				ObserveScriptFault(PushMetaAsync());
 			});
-			string msiPath = await AppUpdateService.DownloadMsiAsync(appUpdate, progress, cts.Token);
+			string packagePath = await AppUpdateService.DownloadMsiAsync(appUpdate, progress, cts.Token);
 
 			string installDir = InstallLocation.ResolveInstallDir();
 			bool sameVersion = InstallLocation.TryGetInstalledProduct(out string installedVer, out _, out _)
@@ -234,13 +222,20 @@ internal sealed partial class WebView {
 			};
 			State.Save(State.Current);
 
+#if WINDOWS
 			appUpdateStatus = $"Installing to {installDir}...";
+#elif ANDROID
+			appUpdateStatus = "Starting system installer...";
+#endif
 			await PushMetaAsync();
 			if (auto) {
-				AppUpdateService.LaunchInstaller(msiPath, silent: auto, installDir: installDir, sameVersionInstalled: sameVersion);
+				AppUpdateService.LaunchInstaller(packagePath, silent: auto, installDir: installDir, sameVersionInstalled: sameVersion);
+#if WINDOWS
 				PostWin32Message(handle, WmCloseMessage, IntPtr.Zero, IntPtr.Zero);
+#endif
+				// Android: installer sistem berjalan di atas app; tidak perlu menutup diri.
 			} else {
-				pendingUpdateMsi = msiPath;
+				pendingUpdateMsi = packagePath;
 				pendingUpdateVersion = appUpdate.Version;
 				await HomeToast("Update v" + appUpdate.Version + " downloaded. Click Restart to install.", false);
 			}
@@ -255,7 +250,7 @@ internal sealed partial class WebView {
 		}
 	}
 
-	/// <summary>Install silent tanpa input user, lalu nyalakan lagi app setelah MSI selesai.</summary>
+	/// <summary>Windows: MSI silent lalu nyalakan lagi exe. Android: cukup jalankan installer sistem.</summary>
 	void RestartAndInstallUpdate() {
 		if (pendingUpdateMsi == null || !File.Exists(pendingUpdateMsi)) {
 			pendingUpdateMsi = null;
@@ -264,15 +259,18 @@ internal sealed partial class WebView {
 			ObserveScriptFault(PushMetaAsync());
 			return;
 		}
+#if WINDOWS
 		string exePath = Environment.ProcessPath!;
 		var psi = new ProcessStartInfo {
 			FileName = "cmd.exe",
-			// cmd menunggu msiexec selesai dulu, baru start exe versi baru.
 			Arguments = "/c msiexec /i \"" + pendingUpdateMsi + "\" /qn /norestart & start \"\" \"" + exePath + "\"",
 			UseShellExecute = false,
 			CreateNoWindow = true
 		};
 		Process.Start(psi);
 		PostWin32Message(handle, WmCloseMessage, IntPtr.Zero, IntPtr.Zero);
+#elif ANDROID
+		Native.InstallApk(pendingUpdateMsi);
+#endif
 	}
 }

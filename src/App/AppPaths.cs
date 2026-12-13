@@ -1,16 +1,22 @@
 /// <summary>
-/// Centralizes filesystem paths that are shared across startup, state, and WebView2 initialization.
+/// Centralizes filesystem paths shared across startup, state, and WebView initialization.
+/// Android: state/cache privat aplikasi; workspace default di external files dir.
 /// </summary>
 internal static class AppPaths {
 	public const string AppFolderName = "MHTMLViewer";
 
-	/// <summary>
-	/// Shared temp directory used by WebView2 user data, startup diagnostics, and persisted UI state.
-	/// </summary>
+#if WINDOWS
 	public static string TempDirectory => Path.Combine(Path.GetTempPath(), AppFolderName);
+#elif ANDROID
+	/// <summary>State, katalog download, dan APK update (persisten, privat aplikasi).</summary>
+	public static string TempDirectory => Path.Combine(Android.App.Application.Context.FilesDir!.AbsolutePath, AppFolderName);
 
-	/// <summary>
-	/// JSON file that stores the last UI state between viewer sessions.
-	/// </summary>
+	/// <summary>Media arsip yang di-spill ke disk (boleh dibersihkan sistem).</summary>
+	public static string MediaCacheDirectory => Path.Combine(Android.App.Application.Context.CacheDir!.AbsolutePath, AppFolderName);
+
+	/// <summary>Workspace default: /sdcard/Android/data/&lt;app&gt;/files/MHTMLViewer (tanpa izin storage).</summary>
+	public static string DefaultHomeRoot => Path.Combine(Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath, AppFolderName);
+#endif
+
 	public static string StateFile => Path.Combine(TempDirectory, "state.json");
 }

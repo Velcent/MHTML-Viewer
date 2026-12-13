@@ -17,7 +17,11 @@ internal sealed class ChecksumMismatchException(string message) : IOException(me
 
 internal static class AppUpdateService {
 	const string LatestReleaseApi = "https://api.github.com/repos/Velcent/MHTML-Viewer/releases/latest";
+#if WINDOWS
 	const string MsiAssetName = "MHTML-Viewer.msi";
+#elif ANDROID
+	const string MsiAssetName = "MHTML-Viewer.apk";
+#endif
 	const int MaxAttempts = 4;             // batas percobaan jaringan
 	const int MaxChecksumFailures = 2;     // batas gagal checksum (setelah metadata di-refresh)
 	const int MaxOfflineWaitMs = 120_000;  // batas nunggu internet
@@ -69,7 +73,11 @@ internal static class AppUpdateService {
 		Directory.CreateDirectory(dir);
 
 		AppUpdateInfo info = update;
+#if WINDOWS
 		string finalPath = Path.Combine(dir, $"MHTML-Viewer-{info.Version}.msi");
+#elif ANDROID
+		string finalPath = Path.Combine(dir, $"MHTML-Viewer-{info.Version}.apk");
+#endif
 		string partialPath = finalPath + ".partial";
 
 		// Cache lama diverifikasi HASH, bukan cuma ukuran.
@@ -200,13 +208,17 @@ internal static class AppUpdateService {
 
 	/// <summary>installDir = folder app yang SEDANG jalan. Tanpa trailing backslash supaya tidak jadi \" .</summary>
 	public static void LaunchInstaller(string msiPath, bool silent, string? installDir, bool sameVersionInstalled) {
+#if WINDOWS
 		string log = Path.Combine(Path.GetDirectoryName(msiPath)!, $"install-{DateTime.Now:yyyyMMdd-HHmmss}.log");
 		var args = new StringBuilder();
 		args.Append($"/i \"{msiPath}\" ");
 		if (!string.IsNullOrWhiteSpace(installDir)) args.Append($"INSTALLFOLDER=\"{installDir.TrimEnd('\\')}\" ");
-		if (sameVersionInstalled) args.Append("REINSTALL=ALL REINSTALLMODE=vomus "); // paksa file diganti
+		if (sameVersionInstalled) args.Append("REINSTALL=ALL REINSTALLMODE=vomus ");
 		args.Append($"/l*v \"{log}\" ");
 		args.Append(silent ? "/passive /norestart" : "/norestart");
 		Process.Start(new ProcessStartInfo { FileName = "msiexec.exe", Arguments = args.ToString(), UseShellExecute = true });
+#elif ANDROID
+		Native.InstallApk(msiPath); // installDir & sameVersionInstalled khusus MSI; diabaikan di Android
+#endif
 	}
 }

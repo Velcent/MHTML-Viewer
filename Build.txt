@@ -5,3 +5,9 @@ dotnet publish -c Release -f net11.0 -r osx-x64 -o publish\osx-x64
 dotnet publish -c Release -f net11.0 -r osx-arm64 -o publish\osx-arm64
 
 dotnet build src\Installer\MHTMLViewer.wixproj -c Release -o publish\win-x64 -p:ProductVersion=2.26.12126
+
+dotnet workload install android
+dotnet clean -c Release -f net11.0-android
+dotnet build -c Release -f net11.0-android
+dotnet publish -c Release -f net11.0-android -r android-arm64 -o publish\android-arm64
+dotnet build -c Release -f net11.0-android -t:Install

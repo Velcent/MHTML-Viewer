@@ -1,0 +1,912 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+#if WINDOWS
+using Microsoft.Web.WebView2.Core;
+#elif ANDROID
+using AWebView = Android.Webkit.WebView;
+#endif
+
+/// <summary>
+/// Shell bersama Windows/Android: tiga surface WebView (title bar, sidebar, viewer).
+/// Kontrak pesan JSON, nama fungsi JS, dan pipeline dokumen satu sumber untuk kedua platform.
+/// Bagian yang benar-benar platform-specific ada di partial WebView.Windows.cs / WebView.Android.cs.
+/// </summary>
+internal sealed partial class WebView : IDisposable {
+	const int MinSidebarWidth = 220;
+	const int MaxSidebarWidth = 720;
+	const int TitleBarHeight = 35;
+	const int SidebarToggleAnimationMs = 220;
+	const int SidebarToggleFrameMs = 16;
+
+	const string AppTitle = "MHTML Viewer";
+	const string IconRes = "app.ico";
+	const string TitleBarRes = "TitleBar.html";
+	const string SidebarRes = "SideBar.html";
+	const string GetTitleRes = "GetTitle.js";
+	const string EpicSwitchRes = "EpicSwitch.js";
+	const string EpicCodeRes = "EpicCode.js";
+	const string EpicBlueprintRes = "EpicBlueprint.js";
+	const string EpicAccordionRes = "EpicAccordion.js";
+	const string EpicComparisonSliderRes = "EpicComparisonSlider.js";
+	const string EpicSliderSequenceRes = "EpicSliderSequence.js";
+	const string EpicLearnStateRes = "EpicLearnState.js";
+	const string EpicLearnListRes = "EpicLearnList.js";
+	const string EpicLearnFiltersRes = "EpicLearnFilters.js";
+	const string EpicFiltersToggleRes = "EpicFiltersToggle.js";
+	const string ToggleSidebarRes = "ToggleSideBar.js";
+	const string DocumentResourceHost = "mhtml.local";
+	const string LocalMediaHost = "media.local";
+	static readonly string[] FallbackLinkPrefixes = {
+		"https://dev.epicgames.com/community/learning/courses/",
+	};
+
+	bool isTitleUpdated, isTitleInit, isLoading, titleLoopStarted;
+	CancellationTokenSource? sidebarAnimationCts;
+
+	string workspaceRoot = string.Empty;
+	string baseRoot = string.Empty;
+	Dictionary<string, OfflineAsset> offlineAssets = new(StringComparer.Ordinal);
+	readonly ConcurrentDictionary<string, string> contentLocationMap = new(StringComparer.OrdinalIgnoreCase);
+	readonly ConcurrentDictionary<string, LoadedDocument> documentCache = new(StringComparer.OrdinalIgnoreCase);
+
+	// Satu-satunya deklarasi field yang beda tipe antar platform.
+#if WINDOWS
+	CoreWebView2? navWeb, viewerWeb, titleWeb;
+#elif ANDROID
+	AWebView? navWeb, viewerWeb, titleWeb;
+#endif
+
+	LoadedDocument? currentDocument;
+	string currentFilePath = string.Empty;
+	string pendingFragment = string.Empty;
+	string pendingLocalHtmlNavigationPath = string.Empty; // dipakai jalur file:// Windows
+	int documentNavigationVersion;
+	List<Node> viewerTree = new();
+	string firstFilePath = string.Empty;
+	readonly Dictionary<string, string> titleCache = new(StringComparer.OrdinalIgnoreCase);
+	readonly List<NavigationEntry> navigationHistory = new();
+	int navigationIndex = -1;
+	Func<Task>? pendingSidebarInit;
+
+	// ===== Startup =====
+
+	public async Task InitializeAsync() {
+		homeRoot = ResolveHomeRoot();
+		DocsRegistry.HomeRoot = homeRoot;
+		workspaceRoot = homeRoot;
+		baseRoot = Path.Combine(workspaceRoot, "mhtml");
+		Directory.CreateDirectory(AppPaths.TempDirectory);
+
+		await CreateSurfacesAsync(); // partial platform: WebView2 env+controller / Android no-op
+		ResizeWebView();
+
+		titleWeb!.NavigateToString(EmbeddedResourceLoader.LoadText(TitleBarRes));
+		await SetIcon($"data:{GetMime(IconRes)};base64,{Convert.ToBase64String(EmbeddedResourceLoader.LoadBytes(IconRes))}");
+		DownloadCatalog.LoadCache();
+		await ShowHomeAsync();
+		RefreshDocsUpdates();
+		_ = CheckForUpdatesAsync(manual: false);
+		_ = RefreshDownloadCatalogAsync(manual: false);
+		if (!titleLoopStarted) { titleLoopStarted = true; _ = GetTitleLoop(); }
+	}
+
+	static string ResolveHomeRoot() {
+#if WINDOWS
+		string appBase = Path.GetFullPath(AppContext.BaseDirectory);
+		string current = Path.GetFullPath(Directory.GetCurrentDirectory());
+		var candidates = new List<string>();
+		AddCandidateAndParents(candidates, appBase);
+		AddCandidateAndParents(candidates, current);
+		foreach (string candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase)) {
+			if (LooksLikeWorkspaceRoot(candidate)) return candidate;
+		}
+		foreach (string candidate in new[] { appBase, current }.Distinct(StringComparer.OrdinalIgnoreCase)) {
+			if (HasArchiveSiblings(candidate)) return candidate;
+		}
+		return appBase;
+#elif ANDROID
+		string def = AppPaths.DefaultHomeRoot;
+		Directory.CreateDirectory(def);
+		if (Android.OS.Build.VERSION.SdkInt >= Android.OS.BuildVersionCodes.R && Android.OS.Environment.IsExternalStorageManager) {
+			string pub = Path.Combine(Android.OS.Environment.ExternalStorageDirectory!.AbsolutePath, AppPaths.AppFolderName);
+			if (LooksLikeWorkspaceRoot(pub)) return pub;
+		}
+		return def;
+#endif
+	}
+
+	static bool LooksLikeWorkspaceRoot(string path) {
+		return Directory.Exists(Path.Combine(path, "mhtml"))
+			|| File.Exists(Path.Combine(path, "assets", "mhtml-uuid.tsv"))
+			|| DocsRegistry.HasArchive(Path.Combine(path, "data"));
+	}
+
+	string GetMime(string fileName) {
+		string ext = Path.GetExtension(fileName).ToLowerInvariant();
+		return ext switch {
+			".html" or ".htm" => "text/html; charset=utf-8",
+			".mhtml" or ".mht" => "multipart/related",
+			".css" => "text/css; charset=utf-8",
+			".js" => "text/javascript; charset=utf-8",
+			".xml" => "text/xml; charset=utf-8",
+			".json" => "application/json",
+			".txt" or ".tsv" => "text/plain; charset=utf-8",
+			".mp4" => "video/mp4",
+			".webm" => "video/webm",
+			".mp3" => "audio/mpeg",
+			".wav" => "audio/wav",
+			".png" => "image/png",
+			".jpg" or ".jpeg" => "image/jpeg",
+			".gif" => "image/gif",
+			".bmp" => "image/bmp",
+			".svg" => "image/svg+xml",
+			".ico" => "image/x-icon",
+			".webp" => "image/webp",
+			".woff" => "font/woff",
+			".woff2" => "font/woff2",
+			".ttf" => "font/ttf",
+			".pdf" => "application/pdf",
+			_ => "application/octet-stream"
+		};
+	}
+
+	// ===== Layout: matematika bersama, penerapan bounds di partial platform =====
+
+	void ResizeWebView() {
+		CancelSidebarAnimation();
+		int w = GetTargetSidebarWidth();
+		ApplyWebViewLayout(w, w);
+	}
+	void ApplyWebViewLayout(int sidebarW) => ApplyWebViewLayout(sidebarW, sidebarW);
+
+	int GetTargetSidebarWidth() {
+		if (isHomeVisible || State.Current.Collapsed) return 0;
+		return Math.Clamp(State.Current.SidebarWidth, MinSidebarWidth, MaxSidebarWidth);
+	}
+	int GetCurrentSidebarWidth() {
+#if WINDOWS
+		if (viewerController == null) return GetTargetSidebarWidth();
+		return Math.Max(0, viewerController.Bounds.Left - GetLayoutBorder());
+#elif ANDROID
+		if (viewerWeb?.LayoutParameters is not Android.Widget.FrameLayout.LayoutParams lp) return GetTargetSidebarWidth();
+		return Math.Max(0, Native.PxToDp(lp.LeftMargin));
+#endif
+	}
+	void CancelSidebarAnimation() {
+		if (sidebarAnimationCts is { IsCancellationRequested: false }) sidebarAnimationCts.Cancel();
+	}
+
+	// ===== Title bar =====
+
+	async Task GetTitleLoop() {
+		while (true) {
+			if (isTitleInit) await UpdateJsTitle();
+			await Task.Delay(200);
+			if (!isTitleInit) continue;
+			if (isLoading) isTitleUpdated = true;
+			if (!isTitleUpdated) await SetTitle(BuildTitle(currentFilePath), false);
+			isTitleUpdated = false;
+		}
+	}
+	async Task SetTitle(string title, bool isAnimate = true) {
+		string titleJson = JsonSerializer.Serialize(title, AppJsonContext.Default.String);
+		await titleWeb!.ExecuteScriptAsync($"setTitle({titleJson}, {isAnimate.ToString().ToLowerInvariant()})");
+	}
+	async Task UpdateJsTitle(bool animate = true) {
+		try {
+			string animateJson = animate.ToString().ToLowerInvariant();
+			await viewerWeb!.ExecuteScriptAsync($"if (typeof getTitle === 'function') getTitle({animateJson});");
+		} catch { }
+	}
+
+	string BuildTitle(string file) {
+		if (!string.IsNullOrWhiteSpace(file) && titleCache.TryGetValue(file, out string? cachedTitle)) return cachedTitle;
+		string title;
+		if (!string.IsNullOrWhiteSpace(file) && FindTitleNodeChain(viewerTree, file, out var chain)) {
+			title = string.Join(" \u2b9e ", chain
+				.Where(node => !string.IsNullOrWhiteSpace(node.Name))
+				.Select(node => BuildTitleLink(CleanTreeTitle(node.Name), node.Path, file)));
+		} else {
+			string firstKnownFile = !string.IsNullOrWhiteSpace(firstFilePath)
+				? firstFilePath
+				: DocumentTreeBuilder.FindFirstFile(baseRoot, workspaceRoot);
+			string fallback = !string.IsNullOrWhiteSpace(file)
+				? Path.GetFileNameWithoutExtension(file)
+				: Path.GetFileNameWithoutExtension(firstKnownFile);
+			title = WebUtility.HtmlEncode(CleanTreeTitle(fallback));
+		}
+		if (!string.IsNullOrWhiteSpace(file)) titleCache[file] = title;
+		return title;
+	}
+	static string BuildTitleLink(string title, string path, string currentFile) {
+		string encodedTitle = WebUtility.HtmlEncode(title);
+		if (string.IsNullOrWhiteSpace(path)) return encodedTitle;
+		string href = path.Equals(currentFile, StringComparison.OrdinalIgnoreCase) ? "#" : path;
+		return $"<span data-link=\"true\" href=\"{WebUtility.HtmlEncode(href)}\">{encodedTitle}</span>";
+	}
+	static string CleanTreeTitle(string title) => Regex.Replace(title, @"^\d+(\.\d+)*\.?\s*", "");
+	static bool FindTitleNodeChain(List<Node> nodes, string file, out List<Node> chain) {
+		List<Node>? best = null;
+		var current = new List<Node>();
+		foreach (var node in nodes) FindNodeChain(node, file, current, ref best);
+		chain = best ?? new List<Node>();
+		return best != null;
+	}
+	static void FindNodeChain(Node node, string file, List<Node> current, ref List<Node>? best) {
+		current.Add(node);
+		if (!string.IsNullOrWhiteSpace(node.Path) &&
+			node.Path.Equals(file, StringComparison.OrdinalIgnoreCase) &&
+			(best == null || current.Count > best.Count)) {
+			best = current.ToList();
+		}
+		if (node.Children != null) foreach (var child in node.Children) FindNodeChain(child, file, current, ref best);
+		current.RemoveAt(current.Count - 1);
+	}
+	async Task SetIcon(string path) {
+		string url = new Uri(path).AbsoluteUri;
+		await titleWeb!.ExecuteScriptAsync($"setIcon('{url}')");
+	}
+	async Task ShowTitleLoading(int percent, string status) =>
+		await titleWeb!.ExecuteScriptAsync($"showLoading('Loading {percent}% - {status}')");
+	async Task HideTitleLoading() => await titleWeb!.ExecuteScriptAsync("hideLoading()");
+
+	// ===== Injeksi script (identik kedua platform) =====
+
+	async Task InjectGetTitle() => await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(GetTitleRes));
+	async Task InjectToggleButton() {
+		await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(ToggleSidebarRes));
+		await UpdateToggleSidebar();
+	}
+	async Task InjectEpicSwitch() {
+		List<SwitchVariantOption> options = BuildSwitchVariantOptions(currentFilePath);
+		string optionsJson = JsonSerializer.Serialize(options, AppJsonContext.Default.ListSwitchVariantOption);
+		await viewerWeb!.ExecuteScriptAsync($"window.__mhtmlSwitchOptions = {optionsJson};");
+		await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicSwitchRes));
+	}
+	async Task InjectEpicCode() => await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicCodeRes));
+	async Task InjectEpicBlueprint() => await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicBlueprintRes));
+	async Task InjectEpicAccordion() => await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicAccordionRes));
+	async Task InjectEpicComparisonSlider() => await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicComparisonSliderRes));
+	async Task InjectEpicSliderSequence() => await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicSliderSequenceRes));
+	async Task InjectEpicLearnState() {
+		string source = BuildLearnListSource(currentFilePath);
+		string keyJson = JsonSerializer.Serialize(source, AppJsonContext.Default.String);
+		await viewerWeb!.ExecuteScriptAsync($"window.__mhtmlLearnStateOptions = {{ key: {keyJson} }};");
+		await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicLearnStateRes));
+	}
+	async Task InjectEpicLearnList() {
+		string source = BuildLearnListSource(currentFilePath);
+		if (string.IsNullOrEmpty(source)) return;
+		string sourceJson = JsonSerializer.Serialize(source, AppJsonContext.Default.String);
+		await viewerWeb!.ExecuteScriptAsync($"window.__mhtmlLearnListOptions = {{ source: {sourceJson}, perPage: 20 }};");
+		await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicLearnListRes));
+	}
+	string BuildLearnListSource(string file) {
+		if (string.IsNullOrWhiteSpace(file)) return string.Empty;
+		if (!TryResolveWorkspacePath(file, out string fullPath)) return string.Empty;
+		string sidecar = Path.ChangeExtension(fullPath, ".xml");
+		if (!WorkspaceFileExists(sidecar)) return string.Empty;
+		return ToWorkspacePath(sidecar);
+	}
+	async Task InjectEpicLearnFilters() => await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicLearnFiltersRes));
+	async Task InjectEpicFiltersToggle() => await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(EpicFiltersToggleRes));
+
+	// ===== Sidebar toggle + animasi =====
+
+	async Task ToggleSidebar() {
+		int startWidth = GetCurrentSidebarWidth();
+		bool nextCollapsed = !State.Current.Collapsed;
+		State.Current.SidebarWidth = Math.Clamp(State.Current.SidebarWidth, MinSidebarWidth, MaxSidebarWidth);
+		State.Current.Collapsed = nextCollapsed;
+		State.Save(State.Current);
+		ObserveScriptFault(UpdateToggleHandle());
+		int navWidth = State.Current.SidebarWidth;
+		if (!nextCollapsed) {
+			ApplyWebViewLayout(startWidth, navWidth);
+			ObserveScriptFault(SetNavCollapsed(false));
+		}
+		bool completed = await AnimateSidebarToWidth(startWidth, GetTargetSidebarWidth(), navWidth);
+		if (completed && nextCollapsed) {
+			ApplyWebViewLayout(0, 0);
+			await SetNavCollapsed(true);
+		}
+	}
+	async Task UpdateToggleSidebar() {
+		await UpdateToggleHandle();
+		await SetNavCollapsed(State.Current.Collapsed);
+	}
+	async Task UpdateToggleHandle() {
+		await viewerWeb!.ExecuteScriptAsync(@"
+			document.querySelector('.sidebarHandle a').innerHTML = '" + (State.Current.Collapsed ? "⮞" : "⮜") + @"';
+		");
+	}
+	async Task SetNavCollapsed(bool collapsed) =>
+		await navWeb!.ExecuteScriptAsync($"setCollapsed({collapsed.ToString().ToLowerInvariant()})");
+	static void ObserveScriptFault(Task task) {
+		_ = task.ContinueWith(faulted => { _ = faulted.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+	}
+	async Task<bool> AnimateSidebarToWidth(int startWidth, int targetWidth, int navWidth) {
+		CancelSidebarAnimation();
+		using var cts = new CancellationTokenSource();
+		sidebarAnimationCts = cts;
+		try {
+			if (startWidth == targetWidth) { ApplyWebViewLayout(targetWidth, navWidth); return true; }
+			long startedAt = Environment.TickCount64;
+			while (true) {
+				cts.Token.ThrowIfCancellationRequested();
+				double elapsed = Environment.TickCount64 - startedAt;
+				double progress = Math.Clamp(elapsed / SidebarToggleAnimationMs, 0d, 1d);
+				int width = (int)Math.Round(startWidth + ((targetWidth - startWidth) * EaseOutCubic(progress)));
+				ApplyWebViewLayout(width, navWidth);
+				if (progress >= 1d) break;
+				await Task.Delay(SidebarToggleFrameMs, cts.Token);
+			}
+			ApplyWebViewLayout(targetWidth, navWidth);
+			return true;
+		} catch (OperationCanceledException) {
+			return false;
+		} finally {
+			if (ReferenceEquals(sidebarAnimationCts, cts)) sidebarAnimationCts = null;
+		}
+	}
+	static double EaseOutCubic(double value) => 1d - Math.Pow(1d - value, 3d);
+
+	async Task UpdateMaximizeState() {
+#if WINDOWS
+		bool isMax = Native.IsZoomed(handle);
+#elif ANDROID
+		bool isMax = Native.IsFullscreen;
+#endif
+		PersistMaximizedState(isMax);
+		await titleWeb!.ExecuteScriptAsync($"setMaximized({isMax.ToString().ToLower()});");
+	}
+	void PersistMaximizedState(bool isMaximized) {
+		if (State.Current.Maximized == isMaximized) return;
+		State.Current.Maximized = isMaximized;
+		State.Save(State.Current);
+	}
+
+	// ===== Pesan JS → C#: body SATU untuk kedua platform =====
+
+	async void ViewerWebMessageReceived(string json) {
+		using var doc = JsonDocument.Parse(json);
+		JsonElement msg = doc.RootElement;
+		string type = msg.GetProperty("type").GetString() ?? "";
+		switch (type) {
+			case "SetTitle":
+				isTitleUpdated = true;
+				await SetTitle(msg.GetProperty("data").GetString() ?? "", msg.GetProperty("anim").GetBoolean());
+				break;
+			case "UpdateTitle":
+				isTitleUpdated = true;
+				break;
+			case "OpenDocument": {
+				string path = msg.GetProperty("path").GetString() ?? "";
+				string fragment = msg.TryGetProperty("fragment", out JsonElement f) ? f.GetString() ?? "" : "";
+				if (string.IsNullOrWhiteSpace(path)) break;
+				isLoading = true;
+				if (navWeb != null) await navWeb.ExecuteScriptAsync("showLoading()");
+				await OpenDocument(path, fragment);
+				break;
+			}
+			default:
+				try { await HandleHomeMessageAsync(type, msg); }
+				catch (Exception ex) { await HomeError(ex.Message); }
+				break;
+		}
+	}
+
+	async void TitleWebMessageReceived(string json) {
+		using var doc = JsonDocument.Parse(json);
+		JsonElement msg = doc.RootElement;
+		switch (msg.GetProperty("type").GetString() ?? "") {
+			case "home": await ShowHomeAsync(); break;
+			case "OpenLink":
+				string url = msg.GetProperty("url").GetString() ?? "";
+				if (url == "#") await viewerWeb!.ExecuteScriptAsync("window.scrollTo(0, 0)");
+				else await OpenLink(url);
+				break;
+			case "toggleMaximize":
+#if WINDOWS
+				if (Native.IsZoomed(handle)) Native.ShowWindow(handle, Native.SW_RESTORE);
+				else Native.ShowWindow(handle, Native.SW_MAXIMIZE);
+#elif ANDROID
+				Native.ToggleFullscreen();
+#endif
+				await UpdateMaximizeState();
+				break;
+			case "drag":
+#if WINDOWS
+				Native.ReleaseCapture();
+				Native.SendMessage(handle, Native.WM_NCLBUTTONDOWN, Native.HTCAPTION, 0);
+#endif
+				break;
+			case "close":
+#if WINDOWS
+				Native.PostQuitMessage(0);
+#elif ANDROID
+				Native.CloseApp();
+#endif
+				break;
+			case "minimize":
+#if WINDOWS
+				Native.ShowWindow(handle, Native.SW_MINIMIZE);
+#elif ANDROID
+				Native.Minimize();
+#endif
+				break;
+		}
+	}
+
+	async void NavWebMessageReceived(string json) {
+		try {
+			using var doc = JsonDocument.Parse(json);
+			JsonElement msg = doc.RootElement;
+			switch (msg.GetProperty("type").GetString() ?? "") {
+				case "setLastFile":
+					if (isHomeVisible) break;
+					string lastPath = msg.GetProperty("path").GetString() ?? "";
+					if (TryResolveDocumentPath(lastPath, out string lastFile, out _)) {
+						State.Current.LastFile = lastFile;
+						RememberLastFile(lastFile);
+					}
+					break;
+				case "open":
+					if (isHomeVisible) break;
+					string path = msg.GetProperty("path").GetString() ?? "";
+					if (TryResolveDocumentPath(path, out string file, out string fragment)) await OpenDocument(file, fragment);
+					else await ShowError("File not found:\n" + path);
+					break;
+				case "back": await NavigateHistory(-1); break;
+				case "forward": await NavigateHistory(1); break;
+				case "resizeSidebar":
+					if (isHomeVisible) break;
+					int requestedWidth = msg.GetProperty("width").GetInt32();
+					State.Current.SidebarWidth = Math.Clamp(requestedWidth, MinSidebarWidth, MaxSidebarWidth);
+					State.Current.Collapsed = false;
+					if (msg.TryGetProperty("commit", out JsonElement commit) && commit.GetBoolean()) State.Save(State.Current);
+					ResizeWebView();
+					break;
+			}
+		} catch (Exception ex) {
+			await ShowError(ex.Message);
+		}
+	}
+
+	// ===== Keputusan navigasi: SATU fungsi, dipanggil adapter kedua platform =====
+	// return true = batalkan navigasi default (e.Cancel / ShouldOverrideUrlLoading).
+
+	public bool ShouldOverrideUrl(string url, bool isMainFrame) {
+		if (url == "app://toggleSidebar") { _ = ToggleSidebar(); return true; }
+		if (IsDocumentResourceUrl(url)) {
+			if (TryResolveSiblingPath(url, out string siblingFile, out string siblingFragment) && IsDocumentFile(siblingFile)) {
+				_ = OpenDocument(siblingFile, siblingFragment);
+				return true;
+			}
+			return false;
+		}
+		if (IsLocalMediaUrl(url)) {
+#if ANDROID
+			if (!isMainFrame) { _ = OpenLocalMedia(url); return true; }
+#endif
+			return false;
+		}
+		if (url.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) return false;
+#if ANDROID
+		if (url.StartsWith("https://app.local/", StringComparison.OrdinalIgnoreCase)) return false;
+		if (!isMainFrame) return false;
+#endif
+		return OpenLinkByUri(url);
+	}
+
+	bool OpenLinkByUri(string url) {
+		if (TryResolveLocalDocument(url, out string localFile, out string localFragment)) {
+#if WINDOWS
+			// Loose mode: biarkan WebView2 menavigasi file:// yang sudah kita mulai sendiri.
+			if (IsHtmlFile(localFile) && localFragment.Length == 0 &&
+				localFile.Equals(pendingLocalHtmlNavigationPath, StringComparison.OrdinalIgnoreCase)) {
+				pendingLocalHtmlNavigationPath = string.Empty;
+				return false;
+			}
+#endif
+			if (IsCurrentDocument(localFile)) {
+				AddHistory(NavigationEntry.Document(ToWorkspacePath(localFile), localFragment));
+				ObserveScriptFault(NavigateToFragment(localFragment));
+				return true;
+			}
+			if (IsHtmlFile(localFile)) {
+				bool cancel = archiveSource != null;
+				ObserveScriptFault(OpenHtml(localFile, localFragment, navigate: archiveSource == null));
+				return cancel;
+			}
+			ObserveScriptFault(OpenMhtml(localFile, localFragment));
+			return true;
+		}
+		if (!url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) {
+			isLoading = true;
+			ObserveScriptFault(navWeb!.ExecuteScriptAsync("showLoading()"));
+#if ANDROID
+			return true;
+#elif ANDROID
+			return false;
+#endif
+		}
+		if (!TryResolveMhtml(url, out string file, out string fragment)) return true;
+		if (IsCurrentDocument(file)) {
+			AddHistory(NavigationEntry.Document(ToWorkspacePath(file), fragment));
+			ObserveScriptFault(NavigateToFragment(fragment));
+			return true;
+		}
+		ObserveScriptFault(OpenDocument(file, fragment));
+		return true;
+	}
+
+	bool IsCurrentDocument(string file) =>
+		viewerWeb != null && ToWorkspacePath(file).Equals(currentFilePath, StringComparison.OrdinalIgnoreCase);
+
+	/// <summary>Link dari title bar (bukan navigasi viewer).</summary>
+	async Task OpenLink(string url) {
+		if (TryResolveDocumentPath(url, out string localFile, out string localFragment)) {
+			if (await TryNavigateCurrentDocumentFragment(localFile, localFragment)) return;
+			await OpenDocument(localFile, localFragment);
+			return;
+		}
+		if (!url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) {
+			isLoading = true;
+			await navWeb!.ExecuteScriptAsync("showLoading()");
+			return;
+		}
+		if (!TryResolveMhtml(url, out string file, out string fragment)) return;
+		if (await TryNavigateCurrentDocumentFragment(file, fragment)) return;
+		await OpenDocument(file, fragment);
+	}
+
+	async Task ViewerNavigationCompleted(string url) {
+		try {
+			if (isHomeVisible) { await OnHomeNavigatedAsync(); return; }
+			if (!string.IsNullOrEmpty(url) && IsLocalMediaUrl(url)) {
+				string title = Path.GetFileName(new Uri(url).LocalPath);
+				await SetTitle(title, false);
+				await HideTitleLoading();
+				isLoading = false;
+				return;
+			}
+			if (string.IsNullOrEmpty(currentFilePath)) return;
+			string pathJson = JsonSerializer.Serialize(currentFilePath, AppJsonContext.Default.String);
+			await navWeb!.ExecuteScriptAsync($"setActiveByPath({pathJson}); hideLoading();");
+			await InjectGetTitle();
+			await InjectToggleButton();
+			await InjectEpicSwitch();
+			await InjectEpicCode();
+			await InjectEpicBlueprint();
+			await InjectEpicAccordion();
+			await InjectEpicComparisonSlider();
+			await InjectEpicSliderSequence();
+			await InjectEpicLearnState();
+			await InjectEpicLearnList();
+			await InjectEpicLearnFilters();
+			await InjectEpicFiltersToggle();
+			if (!string.IsNullOrWhiteSpace(pendingFragment)) {
+				string fragment = pendingFragment;
+				pendingFragment = string.Empty;
+				await NavigateToFragment(fragment);
+			}
+			await HideTitleLoading();
+			isLoading = false;
+			if (!isTitleInit) { isTitleInit = true; await UpdateJsTitle(false); }
+		} catch { }
+	}
+
+	async Task<bool> TryNavigateCurrentDocumentFragment(string file, string fragment, bool addHistory = true) {
+		if (!IsCurrentDocument(file)) return false;
+		if (addHistory) AddHistory(NavigationEntry.Document(ToWorkspacePath(file), fragment));
+		await NavigateToFragment(fragment);
+		return true;
+	}
+	async Task NavigateToFragment(string fragment) {
+		string fragmentJson = JsonSerializer.Serialize(fragment, AppJsonContext.Default.String);
+		await viewerWeb!.ExecuteScriptAsync($@"
+			(() => {{
+				const raw = {fragmentJson};
+				if (!raw) {{
+					history.replaceState(null, '', location.pathname + location.search);
+					window.scrollTo(0, 0);
+					return;
+				}}
+				const decoded = decodeURIComponent(raw);
+				const target = document.getElementById(decoded)
+					|| document.getElementById(raw)
+					|| document.querySelector(`[name=""${{CSS.escape(decoded)}}""]`)
+					|| document.querySelector(`[name=""${{CSS.escape(raw)}}""]`);
+				if (target) target.scrollIntoView();
+				location.hash = raw;
+			}})();
+		");
+	}
+	bool IsLocalMediaUrl(string url) =>
+		Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+		uri.Host.Equals(LocalMediaHost, StringComparison.OrdinalIgnoreCase);
+	bool IsDocumentResourceUrl(string url) {
+		if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+		if (!uri.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase)) return false;
+		return uri.AbsolutePath.StartsWith("/cid/", StringComparison.OrdinalIgnoreCase)
+			|| uri.AbsolutePath.StartsWith("/document/", StringComparison.OrdinalIgnoreCase);
+	}
+
+	async Task OpenLocalMedia(string url, bool addHistory = true) {
+		if (!TryResolveLocalMediaPath(url, out _)) {
+			await ShowError("Media file not found:\n" + url);
+			return;
+		}
+		if (addHistory) AddHistory(NavigationEntry.Media(url));
+		viewerWeb!.Navigate(url);
+	}
+	bool TryResolveLocalMediaPath(string url, out string file) {
+		file = string.Empty;
+		if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+		if (!uri.Host.Equals(LocalMediaHost, StringComparison.OrdinalIgnoreCase)) return false;
+		string relativePath = Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/')).Replace('/', Path.DirectorySeparatorChar);
+		string fullPath = Path.GetFullPath(Path.Combine(workspaceRoot, relativePath));
+		if (!IsPathInsideRoot(fullPath, workspaceRoot)) return false;
+		if (!WorkspaceFileExists(fullPath)) return false;
+		file = fullPath;
+		return true;
+	}
+	bool TryResolveLocalDocument(string url, out string file, out string fragment) {
+		file = string.Empty;
+		fragment = string.Empty;
+		if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+		if (!uri.IsFile) return false;
+		fragment = uri.Fragment.Length > 0 ? uri.Fragment[1..] : string.Empty;
+		return TryResolveDocumentFullPath(Path.GetFullPath(uri.LocalPath), out file);
+	}
+	bool TryResolveDocumentPath(string pathOrUrl, out string file, out string fragment) {
+		file = string.Empty;
+		fragment = string.Empty;
+		if (string.IsNullOrWhiteSpace(pathOrUrl)) return false;
+		if (Uri.TryCreate(pathOrUrl, UriKind.Absolute, out var uri) && uri.IsFile) {
+			fragment = uri.Fragment.Length > 0 ? uri.Fragment[1..] : string.Empty;
+			return TryResolveDocumentFullPath(Path.GetFullPath(uri.LocalPath), out file);
+		}
+		if (Uri.TryCreate(pathOrUrl, UriKind.Absolute, out _) && !Path.IsPathRooted(pathOrUrl)) return false;
+		string path = pathOrUrl;
+		if (TryResolveWorkspacePath(Uri.UnescapeDataString(path), out string fullPath) &&
+			TryResolveDocumentFullPath(fullPath, out file)) return true;
+		int hashIndex = path.IndexOf('#');
+		if (hashIndex >= 0) { fragment = path[(hashIndex + 1)..]; path = path[..hashIndex]; }
+		if (!TryResolveWorkspacePath(Uri.UnescapeDataString(path), out fullPath)) return false;
+		return TryResolveDocumentFullPath(fullPath, out file);
+	}
+	bool TryResolveDocumentFullPath(string fullPath, out string file) {
+		file = string.Empty;
+		if (!IsDocumentFile(fullPath)) return false;
+		if (!IsPathInsideRoot(fullPath, workspaceRoot)) return false;
+		if (!WorkspaceFileExists(fullPath)) return false;
+		file = ToWorkspacePath(fullPath);
+		return true;
+	}
+	string ToWorkspacePath(string path) {
+		if (string.IsNullOrWhiteSpace(path)) return string.Empty;
+		if (!TryResolveWorkspacePath(path, out string fullPath)) return NormalizeRelativePath(path);
+		return Path.GetRelativePath(workspaceRoot, fullPath)
+			.Replace(Path.DirectorySeparatorChar, '/').Replace(Path.AltDirectorySeparatorChar, '/');
+	}
+	bool TryResolveWorkspacePath(string workspacePath, out string fullPath) {
+		fullPath = string.Empty;
+		if (string.IsNullOrWhiteSpace(workspacePath)) return false;
+		try {
+			string normalized = workspacePath.Replace('/', Path.DirectorySeparatorChar);
+			string candidate = Path.IsPathRooted(normalized)
+				? Path.GetFullPath(normalized)
+				: Path.GetFullPath(Path.Combine(workspaceRoot, normalized));
+			if (!IsPathInsideRoot(candidate, workspaceRoot)) return false;
+			fullPath = candidate;
+			return true;
+		} catch { return false; }
+	}
+	bool TryResolveFallbackLink(string baseUrl, out string mappedFile) {
+		mappedFile = string.Empty;
+		if (string.IsNullOrEmpty(baseUrl)) return false;
+		foreach (string prefix in FallbackLinkPrefixes) {
+			if (!baseUrl.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+			if (baseUrl.Length <= prefix.Length) continue;
+			string descendantPrefix = baseUrl + "/";
+			string? best = contentLocationMap
+				.Where(kv => kv.Key.StartsWith(descendantPrefix, StringComparison.OrdinalIgnoreCase))
+				.OrderBy(kv => kv.Key[descendantPrefix.Length..].Split('/').Length)
+				.ThenBy(kv => kv.Value, new NaturalComparer())
+				.Select(kv => (string?)kv.Value)
+				.FirstOrDefault();
+			if (!string.IsNullOrEmpty(best)) { mappedFile = best; return true; }
+		}
+		return false;
+	}
+	static string NormalizeRelativePath(string path) => path.TrimStart('/', '\\').Replace('\\', '/');
+	static bool IsHtmlFile(string file) {
+		string ext = Path.GetExtension(file);
+		return ext.Equals(".html", StringComparison.OrdinalIgnoreCase) || ext.Equals(".htm", StringComparison.OrdinalIgnoreCase);
+	}
+	static bool IsDocumentFile(string file) {
+		string ext = Path.GetExtension(file);
+		return IsHtmlFile(file) || ext.Equals(".mhtml", StringComparison.OrdinalIgnoreCase) || ext.Equals(".mht", StringComparison.OrdinalIgnoreCase);
+	}
+	static bool IsPathInsideRoot(string path, string root) {
+		string fullPath = Path.GetFullPath(path);
+		string rootPath = Path.GetFullPath(root);
+		if (!rootPath.EndsWith(Path.DirectorySeparatorChar)) rootPath += Path.DirectorySeparatorChar;
+		return fullPath.StartsWith(rootPath, StringComparison.OrdinalIgnoreCase);
+	}
+
+	async Task OpenDocument(string file, string fragment, bool addHistory = true) {
+		if (!TryResolveDocumentPath(file, out string relativeFile, out string resolvedFragment)) {
+			await ShowError("File not found:\n" + file);
+			return;
+		}
+		file = relativeFile;
+		if (string.IsNullOrEmpty(fragment)) fragment = resolvedFragment;
+		if (IsHtmlFile(file)) { await OpenHtml(file, fragment, addHistory); return; }
+		await OpenMhtml(file, fragment, addHistory);
+	}
+
+	async Task OpenHtml(string file, string fragment, bool addHistory = true, bool navigate = true) {
+		if (!TryResolveWorkspacePath(file, out string fullPath)) return;
+		file = ToWorkspacePath(fullPath);
+		currentFilePath = file;
+		pendingFragment = fragment;
+		currentDocument = null;
+		State.Current.LastFile = file;
+		RememberLastFile(file);
+		State.Save(State.Current);
+		if (addHistory) AddHistory(NavigationEntry.Document(file, fragment));
+		if (!navigate) return;
+#if WINDOWS
+		if (archiveSource == null) {
+			pendingLocalHtmlNavigationPath = file;
+			viewerWeb!.Navigate(new Uri(fullPath).AbsoluteUri);
+			return;
+		}
+#endif
+		// Android (dan mode arsip Windows): HTML selalu lewat document resource host.
+		try {
+			byte[] bytes = await Task.Run(() => archiveSource != null ? archiveSource!.ReadAllBytes(file) : File.ReadAllBytes(fullPath));
+			currentDocument = new LoadedDocument(string.Empty, bytes,
+				new Dictionary<string, ResourceEntry>(StringComparer.Ordinal),
+				new Dictionary<string, ResourceEntry>(StringComparer.OrdinalIgnoreCase));
+			viewerWeb!.Navigate(BuildDocumentRootUrl());
+		} catch (Exception ex) {
+			await ShowError("Failed to open document:\n" + ex.Message);
+		}
+	}
+
+	async Task OpenMhtml(string file, string fragment, bool addHistory = true) {
+		file = ToWorkspacePath(file);
+		currentFilePath = file;
+		pendingFragment = fragment;
+		try {
+			currentDocument = await Task.Run(() => documentCache.GetOrAdd(file, LoadDocument));
+		} catch (Exception ex) {
+			await ShowError("Failed to open document:\n" + ex.Message);
+			return;
+		}
+		State.Current.LastFile = file;
+		RememberLastFile(file);
+		State.Save(State.Current);
+		if (addHistory) AddHistory(NavigationEntry.Document(file, fragment));
+		viewerWeb!.Navigate(BuildDocumentRootUrl());
+	}
+
+	string BuildDocumentRootUrl() {
+		int version = ++documentNavigationVersion;
+		return $"https://{DocumentResourceHost}/document/{version}/index.html";
+	}
+	void AddHistory(NavigationEntry entry) {
+		if (navigationIndex >= 0 && navigationIndex < navigationHistory.Count &&
+			navigationHistory[navigationIndex].Equals(entry)) return;
+		if (navigationIndex < navigationHistory.Count - 1)
+			navigationHistory.RemoveRange(navigationIndex + 1, navigationHistory.Count - navigationIndex - 1);
+		navigationHistory.Add(entry);
+		navigationIndex = navigationHistory.Count - 1;
+	}
+	async Task NavigateHistory(int delta) {
+		int nextIndex = navigationIndex + delta;
+		if (nextIndex < 0 || nextIndex >= navigationHistory.Count) return;
+		navigationIndex = nextIndex;
+		NavigationEntry entry = navigationHistory[navigationIndex];
+		if (!string.IsNullOrEmpty(entry.MediaUrl)) { await OpenLocalMedia(entry.MediaUrl, false); return; }
+		if (await TryNavigateCurrentDocumentFragment(entry.FilePath, entry.Fragment, false)) return;
+		await OpenDocument(entry.FilePath, entry.Fragment, false);
+	}
+
+	async Task ShowError(string message) {
+		if (isHomeVisible) { await HomeError(message); return; }
+		string json = JsonSerializer.Serialize(message, AppJsonContext.Default.String);
+		if (navWeb != null) await navWeb.ExecuteScriptAsync($"showError({json});");
+		else Native.ShowMessage(Handle, message, "Open Error");
+	}
+
+	void ApplyViewerCache(ViewerCacheData cache) {
+		contentLocationMap.Clear();
+		foreach (var kv in cache.ContentLocations) contentLocationMap[kv.Key] = ToWorkspacePath(kv.Value);
+		firstFilePath = ToWorkspacePath(cache.FirstFile);
+	}
+	void NormalizePersistedState() {
+		string? lastFile = State.Current.LastFile;
+		if (string.IsNullOrWhiteSpace(lastFile)) return;
+		if (TryResolveDocumentPath(lastFile, out string relativeFile, out _)) {
+			if (!relativeFile.Equals(lastFile, StringComparison.OrdinalIgnoreCase)) {
+				State.Current.LastFile = relativeFile;
+				RememberLastFile(relativeFile);
+				State.Save(State.Current);
+			}
+			return;
+		}
+		State.Current.LastFile = null;
+		RememberLastFile(null);
+		State.Save(State.Current);
+	}
+	void NormalizeTreePaths(List<Node> nodes) {
+		foreach (Node node in nodes) {
+			if (!string.IsNullOrWhiteSpace(node.Path)) node.Path = ToWorkspacePath(node.Path);
+			if (node.Children != null) NormalizeTreePaths(node.Children);
+		}
+	}
+	void MarkSidecarListNodes(List<Node> nodes) {
+		foreach (Node node in nodes) {
+			if (node.Children == null || node.Children.Count == 0) continue;
+			node.HideChildren = !string.IsNullOrEmpty(BuildLearnListSource(node.Path));
+			MarkSidecarListNodes(node.Children);
+		}
+	}
+	List<SwitchVariantOption> BuildSwitchVariantOptions(string file) {
+		var optionsByKey = new Dictionary<string, SwitchVariantOption>(StringComparer.OrdinalIgnoreCase);
+		if (string.IsNullOrWhiteSpace(file)) return new List<SwitchVariantOption>();
+		if (!TryResolveWorkspacePath(file, out string fullPath)) return new List<SwitchVariantOption>();
+		if (!IsDocumentFile(fullPath)) return new List<SwitchVariantOption>();
+		string? directory = Path.GetDirectoryName(fullPath);
+		if (string.IsNullOrWhiteSpace(directory)) return new List<SwitchVariantOption>();
+		string extension = Path.GetExtension(fullPath);
+		if (!SwitchVariantNaming.TrySplitName(Path.GetFileNameWithoutExtension(fullPath), out string baseName, out _)) return new List<SwitchVariantOption>();
+		try {
+			IEnumerable<string> candidates;
+			if (archiveSource != null) {
+				string virtualDir = ToWorkspacePath(directory);
+				candidates = archiveSource.EnumerateFilesInDirectory(virtualDir)
+					.Select(relative => Path.GetFullPath(Path.Combine(workspaceRoot, relative.Replace('/', Path.DirectorySeparatorChar))));
+			} else {
+				candidates = Directory.Exists(directory) ? Directory.EnumerateFiles(directory) : Enumerable.Empty<string>();
+			}
+			foreach (string candidate in candidates) {
+				if (!IsDocumentFile(candidate)) continue;
+				if (!Path.GetExtension(candidate).Equals(extension, StringComparison.OrdinalIgnoreCase)) continue;
+				string candidateName = Path.GetFileNameWithoutExtension(candidate);
+				if (!SwitchVariantNaming.TrySplitName(candidateName, out string candidateBaseName, out List<string> variants)) continue;
+				if (!candidateBaseName.Equals(baseName, StringComparison.OrdinalIgnoreCase)) continue;
+				string key = SwitchVariantNaming.BuildKey(variants);
+				if (string.IsNullOrEmpty(key)) continue;
+				string path = ToWorkspacePath(candidate);
+				bool current = candidate.Equals(fullPath, StringComparison.OrdinalIgnoreCase);
+				if (optionsByKey.TryGetValue(key, out SwitchVariantOption? existing) && !current) continue;
+				optionsByKey[key] = new SwitchVariantOption(key, SwitchVariantNaming.BuildLabel(variants), path, current);
+			}
+		} catch { return new List<SwitchVariantOption>(); }
+		return optionsByKey.Values
+			.OrderBy(option => SwitchVariantNaming.GetDefaultRank(option.Key))
+			.ThenBy(option => option.Label, StringComparer.OrdinalIgnoreCase)
+			.ToList();
+	}
+
+	bool TryResolveMhtml(string url, out string file, out string fragment) {
+		file = string.Empty;
+		fragment = string.Empty;
+		int hashIndex = url.IndexOf('#');
+		if (hashIndex >= 0) fragment = url[(hashIndex + 1)..];
+		string baseUrl = ContentLocationIndexBuilder.NormalizeUrl(url);
+		if (contentLocationMap.TryGetValue(baseUrl, out string? mappedFile) &&
+			TryResolveDocumentPath(mappedFile, out file, out _)) return true;
+		if (TryResolveFallbackLink(baseUrl, out mappedFile) &&
+			TryResolveDocumentPath(mappedFile, out file, out _)) return true;
+		return false;
+	}
+}

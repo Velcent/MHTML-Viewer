@@ -1,0 +1,189 @@
+using Android.Views;
+using Android.Widget;
+using AWebView = Android.Webkit.WebView;
+using WebResourceResponse = Android.Webkit.WebResourceResponse;
+using IWebResourceRequest = Android.Webkit.IWebResourceRequest;
+
+/// <summary>Partial khusus Android: pembuatan WebView, layout dp, InterceptRequest, lifecycle.</summary>
+internal sealed partial class WebView {
+	ShellLayout? root;
+	readonly List<Java.Lang.Object> bridges = new();
+	View? customVideoView;
+	Android.Webkit.WebChromeClient.ICustomViewCallback? customVideoCallback;
+
+	public IntPtr Handle => IntPtr.Zero;
+
+	public View Create() {
+		root = new ShellLayout(this);
+		navWeb = CreateWebView("nav", 80);
+		viewerWeb = CreateWebView("viewer", 90);
+		titleWeb = CreateWebView("title", 100);
+		root.AddView(navWeb, new FrameLayout.LayoutParams(0, 0));
+		root.AddView(viewerWeb, new FrameLayout.LayoutParams(0, 0));
+		root.AddView(titleWeb, new FrameLayout.LayoutParams(0, 0));
+		AWebView.SetWebContentsDebuggingEnabled(true);
+		return root;
+	}
+
+	AWebView CreateWebView(string role, int zoomPercent) {
+		var web = new AWebView(Native.Activity);
+		var s = web.Settings!;
+		s.JavaScriptEnabled = true;
+		s.DomStorageEnabled = true;
+		s.DatabaseEnabled = true;
+		s.UseWideViewPort = true;
+		s.LoadWithOverviewMode = true;
+		s.SetSupportZoom(true);
+		s.BuiltInZoomControls = true;
+		s.DisplayZoomControls = false;
+		s.MediaPlaybackRequiresUserGesture = false;
+		s.AllowFileAccess = false;
+		s.AllowContentAccess = false;
+		s.SetGeolocationEnabled(false);
+		s.SetSupportMultipleWindows(false);
+		web.SetInitialScale(zoomPercent);
+		web.SetBackgroundColor(Android.Graphics.Color.ParseColor(role == "viewer" ? "#ffffff" : "#1e1e22"));
+		var bridge = new WebMessageBridge(this, role);
+		bridges.Add(bridge);
+		web.AddJavascriptInterface(bridge, "MhtmlHost");
+		web.SetWebViewClient(new HostWebViewClient(this, role));
+		web.SetWebChromeClient(new HostWebChromeClient(this));
+		if (role != "viewer") {
+			web.LongClickable = false;
+			web.SetOnLongClickListener(new WebViewCompat.ConsumeLongClick());
+		}
+		return web;
+	}
+
+	Task CreateSurfacesAsync() => Task.CompletedTask; // surface sudah dibuat di Create()
+
+	public void OnRootLayout() => ApplyWebViewLayout(GetTargetSidebarWidth());
+
+	void ApplyWebViewLayout(int sidebarW, int navWidth) {
+		if (root == null || navWeb == null || viewerWeb == null || titleWeb == null) return;
+		int widthPx = root.Width, heightPx = root.Height;
+		if (widthPx <= 0 || heightPx <= 0) return;
+		int maxSide = Math.Min(MaxSidebarWidth, Native.PxToDp(widthPx) * 3 / 4);
+		sidebarW = Math.Clamp(sidebarW, 0, maxSide);
+		navWidth = Math.Clamp(navWidth, 0, maxSide);
+		int navXDp = -Math.Max(0, navWidth - sidebarW);
+		int titleH = Native.Dp(TitleBarHeight);
+		SetBounds(titleWeb, 0, 0, widthPx, titleH);
+		SetBounds(navWeb, Native.Dp(navXDp), titleH, Native.Dp(navWidth), heightPx - titleH);
+		SetBounds(viewerWeb, Native.Dp(sidebarW), titleH, widthPx - Native.Dp(sidebarW), heightPx - titleH);
+	}
+	static void SetBounds(View v, int x, int y, int w, int h) {
+		var lp = (FrameLayout.LayoutParams)v.LayoutParameters!;
+		lp.Width = Math.Max(0, w); lp.Height = Math.Max(0, h);
+		lp.LeftMargin = x; lp.TopMargin = y;
+		v.LayoutParameters = lp;
+	}
+
+	// ===== Adapter callback Android → method bersama =====
+
+	public void OnWebMessage(string source, string json) {
+		switch (source) {
+			case "title": TitleWebMessageReceived(json); break;
+			case "nav": NavWebMessageReceived(json); break;
+			case "viewer": ViewerWebMessageReceived(json); break;
+		}
+	}
+
+	public void OnPageFinished(string role, string url) {
+		switch (role) {
+			case "title": _ = UpdateMaximizeState(); break;
+			case "nav":
+				var init = pendingSidebarInit;
+				pendingSidebarInit = null;
+				if (init != null) _ = init();
+				break;
+			case "viewer": _ = ViewerNavigationCompleted(url); break;
+		}
+	}
+
+	// ShouldOverrideUrl sudah ada di Shell/WebView.cs (dipakai kedua platform).
+
+	public WebResourceResponse? InterceptRequest(IWebResourceRequest? request) {
+		if (request?.Url == null) return null;
+		string url = request.Url.ToString()!;
+		if (!TryResolveResource(url, out var payload)) return null;
+		try {
+			Stream stream = payload.Data ?? archiveSource!.OpenRead(payload.ArchivePath!);
+			return RespondWithStream(stream, payload.ContentType, request.RequestHeaders);
+		} catch {
+			return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
+				new Dictionary<string, string> { ["Access-Control-Allow-Origin"] = "*" },
+				new MemoryStream(Array.Empty<byte>()));
+		}
+	}
+
+	static WebResourceResponse RespondWithStream(Stream stream, string contentType, IDictionary<string, string>? requestHeaders) {
+		(string mime, string? encoding) = WebViewCompat.SplitContentType(contentType);
+		long length = stream.Length;
+		string? rangeHeader = null;
+		if (requestHeaders != null) {
+			foreach (var kv in requestHeaders)
+				if (kv.Key.Equals("Range", StringComparison.OrdinalIgnoreCase)) { rangeHeader = kv.Value; break; }
+		}
+		var headers = new Dictionary<string, string> {
+			["Access-Control-Allow-Origin"] = "*",
+			["Accept-Ranges"] = "bytes",
+			["Cache-Control"] = "no-store"
+		};
+		if (TryParseRange(rangeHeader, length, out long start, out long end)) {
+			long count = end - start + 1;
+			headers["Content-Range"] = $"bytes {start}-{end}/{length}";
+			headers["Content-Length"] = count.ToString();
+			return new WebResourceResponse(mime, encoding, 206, "Partial Content", headers, new PartialReadStream(stream, start, count));
+		}
+		headers["Content-Length"] = length.ToString();
+		return new WebResourceResponse(mime, encoding, 200, "OK", headers, stream);
+	}
+
+	// ===== Lifecycle & video fullscreen =====
+
+	public bool HandleBack() {
+		if (customVideoView != null) { HideCustomVideo(); return true; }
+		if (!isHomeVisible) {
+			if (navigationIndex > 0) _ = NavigateHistory(-1);
+			else _ = ShowHomeAsync();
+			return true;
+		}
+		return false;
+	}
+	public void PauseWebViews() { navWeb?.OnPause(); viewerWeb?.OnPause(); titleWeb?.OnPause(); }
+	public void ResumeWebViews() { navWeb?.OnResume(); viewerWeb?.OnResume(); titleWeb?.OnResume(); }
+
+	public void ShowCustomVideo(View view, Android.Webkit.WebChromeClient.ICustomViewCallback callback) {
+		if (root == null || customVideoView != null) return;
+		customVideoView = view;
+		customVideoCallback = callback;
+		root.AddView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+		view.BringToFront();
+		titleWeb!.Visibility = ViewStates.Gone;
+		navWeb!.Visibility = ViewStates.Gone;
+		viewerWeb!.Visibility = ViewStates.Gone;
+	}
+	public void HideCustomVideo() {
+		if (root == null || customVideoView == null) return;
+		root.RemoveView(customVideoView);
+		customVideoView = null;
+		titleWeb!.Visibility = ViewStates.Visible;
+		navWeb!.Visibility = ViewStates.Visible;
+		viewerWeb!.Visibility = ViewStates.Visible;
+		customVideoCallback?.OnCustomViewHidden();
+		customVideoCallback = null;
+		ResizeWebView();
+	}
+
+	public void Dispose() {
+		foreach (var job in downloadJobs.Values) job.Cts?.Cancel();
+		appUpdateCts?.Cancel();
+		archiveSource?.Dispose();
+		foreach (var web in new[] { navWeb, viewerWeb, titleWeb }) {
+			if (web == null) continue;
+			web.RemoveJavascriptInterface("MhtmlHost");
+			web.Destroy();
+		}
+	}
+}

@@ -1,10 +1,9 @@
 using System.Text.Json;
+#if WINDOWS
 using Microsoft.Web.WebView2.Core;
+#endif
 
-/// <summary>
-/// Homepage shell: collection cards, Add Docs (local/download), downloads, and deletion.
-/// The classic assets/cache/sidebar pipeline only runs after a collection card is opened.
-/// </summary>
+/// <summary>Homepage: kartu koleksi, Add Docs, antrean download, hapus. Satu sumber kedua platform.</summary>
 internal sealed partial class WebView {
 	const string HomeRes = "HomePage.html";
 
@@ -15,32 +14,36 @@ internal sealed partial class WebView {
 	string homeRoot = string.Empty;
 	string? pendingHomeToast;
 	bool pendingHomeToastIsError;
-	DocEntry? activeCollection;sealed class DownloadJob {
+	DocEntry? activeCollection;
+
+	sealed class DownloadJob {
 		public required DownloadCatalogEntry Entry;
 		public required string Root;
 		public bool UpdateMode;
 		public bool Deleting;
-		public CancellationTokenSource? Cts;        // non-null hanya saat aktif berjalan
+		public CancellationTokenSource? Cts;
 		public DownloadProgress? Progress;
-		public string State = "queued";             // queued | downloading | paused
+		public string State = "queued";
 		public string Message = string.Empty;
-		public string LastStatus = string.Empty; 
+		public string LastStatus = string.Empty;
 	}
 	readonly Dictionary<string, DownloadJob> downloadJobs = new(StringComparer.OrdinalIgnoreCase);
-	readonly List<string> downloadQueue = new();    // FIFO catalog id
+	readonly List<string> downloadQueue = new();
 	string? activeDownloadId;
 
-	/// <summary>Shows the homepage and detaches any open collection.</summary>
 	public async Task ShowHomeAsync() {
 		collectionVersion++;
 		isOpeningCollection = false;
 		isHomeVisible = true;
 		homePageReady = false;
 		activeCollection = null;
+		pendingSidebarInit = null;
 		ResetCollectionState();
 		workspaceRoot = homeRoot;
 		baseRoot = Path.Combine(workspaceRoot, "mhtml");
-		try { viewerWeb!.ClearVirtualHostNameToFolderMapping(LocalMediaHost); } catch { /* not mapped */ }
+#if WINDOWS
+		try { viewerWeb!.ClearVirtualHostNameToFolderMapping(LocalMediaHost); } catch { }
+#endif
 		ApplyWebViewLayout(0, 0);
 		await SetTitle(AppTitle, false);
 		await HideTitleLoading();
@@ -67,7 +70,6 @@ internal sealed partial class WebView {
 		isLoading = false;
 	}
 
-	/// <summary>Called from ViewerNavigationCompleted when the homepage finished loading.</summary>
 	async Task OnHomeNavigatedAsync() {
 		VerifyPendingUpdate();
 		InstallLocation.RememberCurrentLocation();
@@ -85,9 +87,7 @@ internal sealed partial class WebView {
 	}
 
 	string BuildCardsJson() {
-		var cards = new List<HomeCard> {
-			new HomeCard("add", "Add Docs", "add", true, "internal", false, null, false)
-		};
+		var cards = new List<HomeCard> { new HomeCard("add", "Add Docs", "add", true, "internal", false, null, false) };
 		foreach (DocEntry entry in DocsRegistry.GetAll()) {
 			bool missing = entry.IsArchive
 				? !DocsRegistry.HasArchive(entry.ArchiveDir ?? entry.Root)
@@ -108,7 +108,7 @@ internal sealed partial class WebView {
 
 	async Task HomeToast(string message, bool isError) {
 		if (!isHomeVisible || viewerWeb == null) {
-			if (isError) Native.ShowMessage(handle, message, "MHTML Viewer");
+			if (isError) Native.ShowMessage(Handle, message, "MHTML Viewer");
 			return;
 		}
 		pendingHomeToast = message;
@@ -124,7 +124,6 @@ internal sealed partial class WebView {
 		try { await viewerWeb.ExecuteScriptAsync($"homeToast({json}, {(isError ? "true" : "false")});"); } catch { }
 	}
 
-	/// <summary>Routes homepage messages from ViewerWebMessageReceived.</summary>
 	internal async Task HandleHomeMessageAsync(string type, JsonElement msg) {
 		switch (type) {
 			case "openDoc": {
@@ -133,70 +132,45 @@ internal sealed partial class WebView {
 				if (doc != null) await OpenCollectionAsync(doc);
 				break;
 			}
-			case "addLocal":
-				await AddLocalAsync();
+			case "addLocal": await AddLocalAsync(); break;
+			case "startDownload": await StartDownloadAsync(msg.GetProperty("id").GetString() ?? ""); break;
+			case "pauseDownload":
+				if (downloadJobs.TryGetValue(msg.GetProperty("id").GetString() ?? "", out DownloadJob? job)) job.Cts?.Cancel();
 				break;
-			case "startDownload": {
-				string id = msg.GetProperty("id").GetString() ?? string.Empty;
-				await StartDownloadAsync(id);
-				break;
-			}
-			case "pauseDownload": {
-				string id = msg.GetProperty("id").GetString() ?? string.Empty;
-				if (downloadJobs.TryGetValue(id, out DownloadJob? job)) job.Cts?.Cancel();
-				break;
-			}
-			case "resumeDownload": {
-				string id = msg.GetProperty("id").GetString() ?? string.Empty;
-				await ResumeDownloadAsync(id);
-				break;
-			}
-			case "deleteDownload": {
-				string id = msg.GetProperty("id").GetString() ?? string.Empty;
-				await DeleteDownloadJobAsync(id);
-				break;
-			}
+			case "resumeDownload": await ResumeDownloadAsync(msg.GetProperty("id").GetString() ?? ""); break;
+			case "deleteDownload": await DeleteDownloadJobAsync(msg.GetProperty("id").GetString() ?? ""); break;
 			case "deleteDoc": {
 				string id = msg.GetProperty("id").GetString() ?? string.Empty;
 				bool disk = msg.TryGetProperty("disk", out JsonElement diskElement) && diskElement.GetBoolean();
 				await DeleteDocAsync(id, disk);
 				break;
 			}
-			default:
-				await HandleUpdateMessageAsync(type, msg);
-				break;
+			default: await HandleUpdateMessageAsync(type, msg); break;
 		}
 	}
 
 	async Task AddLocalAsync() {
-		string? folder = FolderPicker.Pick(handle, "Select a docs folder (data archive, or mhtml + assets)");
+#if WINDOWS
+		string? folder = FolderPicker.Pick(Handle, "Select a docs folder (data archive, or mhtml + assets)");
+#elif ANDROID
+		string? folder = await FolderPicker.PickAsync(Native.Activity, "Select a docs folder (data archive, or mhtml + assets)");
+#endif
 		if (folder == null) return;
 		folder = Path.GetFullPath(folder);
-
 		if (!DocsRegistry.TryDescribeFolder(folder, out bool archive, out string? archiveDir)) {
 			await HomeError("The selected folder has no data.7z / data.7z.001 archive and no mhtml subfolder.");
 			return;
 		}
-		if (DocsRegistry.IsDuplicate(folder, archive)) {
-			await HomeError("That folder is already in the list.");
-			return;
-		}
-
+		if (DocsRegistry.IsDuplicate(folder, archive)) { await HomeError("That folder is already in the list."); return; }
 		string name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar));
 		if (name.Length == 0) name = folder;
 		DocsRegistry.AddUser(new DocEntry {
 			Id = "user:" + Guid.NewGuid().ToString("N"),
-			Name = name,
-			Root = folder,
-			ArchiveDir = archiveDir,
-			IsArchive = archive,
-			Source = "local"
+			Name = name, Root = folder, ArchiveDir = archiveDir, IsArchive = archive, Source = "local"
 		});
 		await RefreshCardsAsync();
 	}
 
-	/// <summary>Request download: jalan langsung kalau idle, kalau tidak masuk antrean.
-	/// Request pada job paused = resume.</summary>
 	async Task StartDownloadAsync(string catalogId, bool updateMode = false) {
 		DownloadCatalogEntry? entry = DownloadCatalog.Find(catalogId);
 		if (entry == null) return;
@@ -211,10 +185,7 @@ internal sealed partial class WebView {
 			return;
 		}
 		DocEntry? registered = State.Current.Docs.FirstOrDefault(d => string.Equals(d.CatalogId, entry.Id, StringComparison.OrdinalIgnoreCase));
-		if (registered != null && !updateMode) {
-			await HomeError("\"" + entry.Name + "\" is already in the list.");
-			return;
-		}
+		if (registered != null && !updateMode) { await HomeError("\"" + entry.Name + "\" is already in the list."); return; }
 		downloadJobs[entry.Id] = new DownloadJob {
 			Entry = entry,
 			Root = registered?.Root ?? Path.Combine(DocsRegistry.DownloadRoot, entry.Name),
@@ -236,11 +207,8 @@ internal sealed partial class WebView {
 
 	async Task PumpDownloadQueueAsync() {
 		if (activeDownloadId != null) {
-			// Self-heal: kalau job "aktif" sudah tidak benar-benar berjalan, lepas kuncinya.
-			if (!downloadJobs.TryGetValue(activeDownloadId, out DownloadJob? active) || active.Cts == null)
-				activeDownloadId = null;
-			else
-				return;
+			if (!downloadJobs.TryGetValue(activeDownloadId, out DownloadJob? active) || active.Cts == null) activeDownloadId = null;
+			else return;
 		}
 		while (downloadQueue.Count > 0) {
 			string id = downloadQueue[0];
@@ -316,19 +284,15 @@ internal sealed partial class WebView {
 			await PushDownloadDoneAsync(job.Entry.Name, error, job.Entry.Id, job.UpdateMode);
 		}
 		await PushJobsAsync();
-		await PumpDownloadQueueAsync(); // pause/error/selesai -> antrean berikutnya otomatis jalan
+		await PumpDownloadQueueAsync();
 	}
 
 	async Task DeleteDownloadJobAsync(string catalogId) {
 		if (!downloadJobs.TryGetValue(catalogId, out DownloadJob? job)) return;
 		downloadQueue.Remove(catalogId);
 		downloadJobs.Remove(catalogId);
-		if (job.Cts != null) {
-			job.Deleting = true;
-			job.Cts.Cancel(); // folder dihapus setelah job benar-benar berhenti
-		} else {
-			DeleteJobFolder(job.Root, job.UpdateMode);
-		}
+		if (job.Cts != null) { job.Deleting = true; job.Cts.Cancel(); }
+		else DeleteJobFolder(job.Root, job.UpdateMode);
 		await PushJobsAsync();
 		await PumpDownloadQueueAsync();
 	}
@@ -338,21 +302,15 @@ internal sealed partial class WebView {
 			string full = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
 			string dlRoot = Path.GetFullPath(DocsRegistry.DownloadRoot).TrimEnd(Path.DirectorySeparatorChar);
 			string parent = Path.GetFullPath(Path.GetDirectoryName(full) ?? string.Empty);
-			// Hanya folder job tepat satu level di bawah download root yang boleh disentuh.
 			if (!parent.Equals(dlRoot, StringComparison.OrdinalIgnoreCase)) return;
 			if (!Directory.Exists(full)) return;
-			if (partialsOnly) {
-				// job update milik koleksi terdaftar: hapus partial saja, file final tetap
-				foreach (string f in Directory.EnumerateFiles(full, "*.partial")) File.Delete(f);
-			} else {
-				DeleteDirectoryRecursive(full);
-			}
+			if (partialsOnly) { foreach (string f in Directory.EnumerateFiles(full, "*.partial")) File.Delete(f); }
+			else DeleteDirectoryRecursive(full);
 		} catch (Exception ex) {
 			ObserveScriptFault(HomeError("Failed to delete download files: " + ex.Message));
 		}
 	}
 
-	/// <summary>Folder download yang belum lengkap (partial/tanpa manifest) dijadikan card paused.</summary>
 	void ScanIncompleteDownloads() {
 		string root = DocsRegistry.DownloadRoot;
 		if (!Directory.Exists(root)) return;
@@ -383,8 +341,7 @@ internal sealed partial class WebView {
 		}
 	}
 
-	/// <summary>Katalog baru dari GitHub: job yang ada ikut memakai entry terbaru (size/hash baru).
-	/// Job yang sedang berjalan mengambil entry baru saat Pause lalu Resume.</summary>
+	/// <summary>Katalog baru dari GitHub: job yang ada ikut memakai entry terbaru (size/hash baru).</summary>
 	void RebindDownloadJobEntries() {
 		foreach (DownloadJob job in downloadJobs.Values) {
 			DownloadCatalogEntry? fresh = DownloadCatalog.Find(job.Entry.Id);
@@ -417,8 +374,7 @@ internal sealed partial class WebView {
 
 	async Task DeleteDocAsync(string id, bool deleteFromDisk) {
 		DocEntry? doc = State.Current.Docs.FirstOrDefault(d => d.Id.Equals(id, StringComparison.Ordinal));
-		if (doc == null) return; // internal cards are never deletable
-
+		if (doc == null) return;
 		DocsRegistry.RemoveUser(id);
 		State.Current.LastFiles.Remove(doc.Root.ToLowerInvariant());
 		if (activeCollection != null && activeCollection.Id.Equals(id, StringComparison.Ordinal)) {
@@ -426,43 +382,33 @@ internal sealed partial class WebView {
 			activeCollection = null;
 		}
 		State.Save(State.Current);
-
 		string? diskError = null;
 		if (deleteFromDisk) {
 			if (IsSafeToDeleteFromDisk(doc.Root)) {
 				try { DeleteDirectoryRecursive(doc.Root); } catch (Exception ex) { diskError = ex.Message; }
-			} else {
-				diskError = "the folder contains the application itself";
-			}
+			} else diskError = "the folder contains the application itself";
 		}
-
 		await RefreshCardsAsync();
 		RefreshDocsUpdates();
 		await PushMetaAsync();
-		if (diskError != null) {
-			await HomeError("Removed from the list, but deleting from disk failed: " + diskError);
-		}
+		if (diskError != null) await HomeError("Removed from the list, but deleting from disk failed: " + diskError);
 	}
 
 	bool IsSafeToDeleteFromDisk(string root) {
 		string full = Path.GetFullPath(root);
-		if (Path.GetPathRoot(full)!.Equals(full, StringComparison.OrdinalIgnoreCase)) return false; // drive root
+		if (Path.GetPathRoot(full)!.Equals(full, StringComparison.OrdinalIgnoreCase)) return false;
 		if (full.Equals(homeRoot, StringComparison.OrdinalIgnoreCase)) return false;
 		if (full.Equals(Path.Combine(homeRoot, "data"), StringComparison.OrdinalIgnoreCase)) return false;
-		if (IsPathInsideRoot(homeRoot, full)) return false; // never delete an ancestor of the app
+		if (IsPathInsideRoot(homeRoot, full)) return false;
 		return true;
 	}
 
 	static void DeleteDirectoryRecursive(string root) {
-		foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) {
+		foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
 			File.SetAttributes(file, FileAttributes.Normal);
-		}
 		Directory.Delete(root, true);
 	}
 
-	/// <summary>
-	/// The classic startup pipeline (assets, cache, sidebar) scoped to one collection.
-	/// </summary>
 	async Task OpenCollectionAsync(DocEntry doc) {
 		if (isOpeningCollection) return;
 		isOpeningCollection = true;
@@ -486,9 +432,14 @@ internal sealed partial class WebView {
 						: "No data.7z / data.7z.001 found in \"" + doc.Name + "\".");
 					return;
 				}
-				try { viewerWeb.ClearVirtualHostNameToFolderMapping(LocalMediaHost); } catch { /* not mapped */ }
+#if WINDOWS
+				try { viewerWeb.ClearVirtualHostNameToFolderMapping(LocalMediaHost); } catch { }
+#endif
 			} else {
+#if WINDOWS
 				viewerWeb.SetVirtualHostNameToFolderMapping(LocalMediaHost, workspaceRoot, CoreWebView2HostResourceAccessKind.Allow);
+#endif
+				// Android: media.local selalu dilayani InterceptRequest, tidak perlu mapping.
 			}
 
 			await ShowTitleLoading(30, "Loading Assets...");
@@ -498,25 +449,17 @@ internal sealed partial class WebView {
 			await ShowTitleLoading(60, "Loading Cache...");
 			ViewerCacheData viewerCache;
 			if (archiveSource != null) {
-				// Archive mode: the startup cache ships INSIDE data.7z (assets/viewer-cache.bin).
-				if (!TryLoadArchiveCache(out viewerCache)) {
-					viewerCache = await BuildArchiveCacheAsync();
-				}
+				if (!TryLoadArchiveCache(out viewerCache)) viewerCache = await BuildArchiveCacheAsync();
 			} else {
 				string cachePath = Path.Combine(workspaceRoot, "assets", ViewerCacheStore.FileName);
 				if (!ViewerCacheStore.TryLoad(cachePath, out viewerCache)) {
 					await ShowTitleLoading(50, "Building Link Index...");
-					foreach (var kv in ContentLocationIndexBuilder.Build(baseRoot, workspaceRoot)) {
-						contentLocationMap.TryAdd(kv.Key, kv.Value);
-					}
+					foreach (var kv in ContentLocationIndexBuilder.Build(baseRoot, workspaceRoot)) contentLocationMap.TryAdd(kv.Key, kv.Value);
 					await ShowTitleLoading(80, "Building File Tree...");
 					List<Node> builtTree = DocumentTreeBuilder.Build(baseRoot, workspaceRoot);
 					string builtFirst = DocumentTreeBuilder.FindFirstTreePath(builtTree);
-					viewerCache = new ViewerCacheData(
-						builtFirst,
-						builtTree,
-						contentLocationMap.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)
-					);
+					viewerCache = new ViewerCacheData(builtFirst, builtTree,
+						contentLocationMap.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase));
 					ViewerCacheStore.Save(cachePath, viewerCache);
 				}
 			}
@@ -542,14 +485,13 @@ internal sealed partial class WebView {
 			isHomeVisible = false;
 			ResizeWebView();
 
-			async void OnSidebarReady(object? sender, CoreWebView2NavigationCompletedEventArgs e) {
-				navWeb!.NavigationCompleted -= OnSidebarReady;
+			// Kedua platform: handler "nav page finished" (partial platform) menjalankan callback ini sekali.
+			pendingSidebarInit = async () => {
 				if (version != collectionVersion) return;
-				await navWeb.ExecuteScriptAsync($"initTree({treeJson}, {firstJson}, {stateJson});");
+				await navWeb!.ExecuteScriptAsync($"initTree({treeJson}, {firstJson}, {stateJson});");
 				await ShowTitleLoading(90, "Almost Ready...");
-			}
-			navWeb!.NavigationCompleted += OnSidebarReady;
-			navWeb.NavigateToString(EmbeddedResourceLoader.LoadText(SidebarRes));
+			};
+			navWeb!.NavigateToString(EmbeddedResourceLoader.LoadText(SidebarRes));
 		} catch (Exception ex) {
 			await ShowHomeAsync();
 			await HomeError("Failed to open \"" + doc.Name + "\":\n" + ex.Message);
