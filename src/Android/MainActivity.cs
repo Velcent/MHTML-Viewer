@@ -17,9 +17,11 @@ using Android.Widget;
 internal sealed class MainActivity : Activity {
 	WebView? shell;
 	bool shellStarted;              // shell baru di-load setelah storage + notification granted
+	bool permissionsGranted;        // storage + notification granted → homepage boleh load
 	bool storagePromptShown;        // layar grant otomatis hanya sekali (cegah loop Settings)
 	bool notificationPromptShown;
 	bool permissionRequestInFlight; // dialog sistem RequestPermissions masih tampil
+	TaskCompletionSource? homePermissionGate; // di-await shell tepat sebelum load homepage
 	AlertDialog? grantDialog;
 	static bool storageUpgradeDone; // static: selamat dari Recreate, cegah loop
 
@@ -41,15 +43,25 @@ internal sealed class MainActivity : Activity {
 			ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 		root.SetOnApplyWindowInsetsListener(new SystemBarsInsetsListener());
 		SetContentView(root);
-		// JANGAN load apa pun di sini: dulu InitializeAsync langsung jalan → ResolveHomeRoot
-		// fallback → folder Android/data/.../files/MHTMLViewer ke-create selagi proses grant.
-		// Shell baru start lewat ContinuePermissionFlow (OnResume) setelah semua izin beres.
+		// Shell (title bar) langsung load supaya UI tampil selama user grant izin.
+		// Homepage + ResolveHomeRoot baru jalan di InitializeAsync setelah gate izin selesai,
+		// jadi folder fallback Android/data/.../files/MHTMLViewer tidak ke-create duluan.
+		StartShell();
 	}
 
-	// ===== Gate izin: storage dulu → notification → baru load shell =====
+	// ===== Gate izin: storage dulu → notification → tepat sebelum homepage load =====
+
+	/// <summary>Dipanggil InitializeAsync tepat sebelum load homepage; selesai hanya
+	/// setelah storage + notification granted. Flow-nya sendiri digerakkan OnResume.</summary>
+	public Task WaitForStartupPermissionsAsync() {
+		if (permissionsGranted) return Task.CompletedTask;
+		homePermissionGate ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		return homePermissionGate.Task;
+	}
 
 	void ContinuePermissionFlow() {
-		if (shellStarted || permissionRequestInFlight) return;
+		if (permissionsGranted || permissionRequestInFlight) return;
+		if (grantDialog?.IsShowing == true) { grantDialog.Dismiss(); grantDialog = null; }
 		if (!HasStorageAccess()) {
 			if (!storagePromptShown) { storagePromptShown = true; RequestStorageAccess(); }
 			else ShowGrantRequiredDialog("Storage access required",
@@ -64,7 +76,8 @@ internal sealed class MainActivity : Activity {
 				OpenNotificationSettings);
 			return;
 		}
-		StartShell();
+		permissionsGranted = true;
+		homePermissionGate?.TrySetResult(); // lanjutan InitializeAsync: ResolveHomeRoot → ShowHomeAsync
 	}
 
 	bool HasStorageAccess() {
@@ -156,7 +169,7 @@ internal sealed class MainActivity : Activity {
 		base.OnResume();
 		shell?.ResumeWebViews();
 		Native.TryInstallPending();
-		if (!shellStarted) { ContinuePermissionFlow(); return; }
+		ContinuePermissionFlow();
 		if (!storageUpgradeDone && shell != null && shell.ShouldRestartForStorageUpgrade()) {
 			storageUpgradeDone = true;
 			Recreate(); // OnCreate ulang → ResolveHomeRoot dengan izin sudah true → shared root
@@ -175,7 +188,7 @@ internal sealed class MainActivity : Activity {
 	}
 
 	public override void OnBackPressed() {
-		// Sebelum grant: jangan sentuh shell (HandleBack bisa memicu ShowHomeAsync → load halaman).
+		// HandleBack false selama homepage belum load (gate izin belum lewat) → minimize.
 		if (!shellStarted || shell == null || !shell.HandleBack()) Native.Minimize();
 	}
 

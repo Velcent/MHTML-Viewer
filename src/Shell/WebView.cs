@@ -73,17 +73,23 @@ internal sealed partial class WebView : IDisposable {
 	// ===== Startup =====
 
 	public async Task InitializeAsync() {
-		homeRoot = ResolveHomeRoot();
-		DocsRegistry.HomeRoot = homeRoot;
-		workspaceRoot = homeRoot;
-		baseRoot = Path.Combine(workspaceRoot, "mhtml");
-		Directory.CreateDirectory(AppPaths.TempDirectory);
-
+		Directory.CreateDirectory(AppPaths.TempDirectory); // privat app (CacheDir di Android) — aman sebelum grant
 		await CreateSurfacesAsync(); // partial platform: WebView2 env+controller / Android no-op
 		ResizeWebView();
 
 		titleWeb!.NavigateToString(EmbeddedResourceLoader.LoadText(TitleBarRes));
 		await SetIcon($"data:{GetMime(IconRes)};base64,{Convert.ToBase64String(EmbeddedResourceLoader.LoadBytes(IconRes))}");
+
+#if ANDROID
+		// Grant storage + notification TEPAT sebelum homepage load (title bar sudah tampil).
+		// ResolveHomeRoot sengaja setelah gate: jangan create folder fallback selagi izin belum granted.
+		await WaitForHomePermissionsAsync();
+#endif
+
+		homeRoot = ResolveHomeRoot();
+		DocsRegistry.HomeRoot = homeRoot;
+		workspaceRoot = homeRoot;
+		baseRoot = Path.Combine(workspaceRoot, "mhtml");
 		DownloadCatalog.LoadCache();
 		await ShowHomeAsync();
 		RefreshDocsUpdates();

@@ -122,10 +122,13 @@ internal sealed partial class WebView {
 		}
 	}
 
-/// <summary>True kalau izin sudah ada tapi root masih fallback → perlu restart untuk naik ke shared root.</summary>
+	/// <summary>True kalau izin sudah ada tapi root masih fallback → perlu restart untuk naik ke shared root.</summary>
 	public bool ShouldRestartForStorageUpgrade() =>
 		Android.OS.Environment.IsExternalStorageManager &&
 		homeRoot.Equals(AppPaths.AppExternalHomeRoot, StringComparison.OrdinalIgnoreCase);
+
+	/// <summary>Gate izin MainActivity: selesai hanya setelah storage + notification granted.</summary>
+	internal Task WaitForHomePermissionsAsync() => ((MainActivity)Native.Activity).WaitForStartupPermissionsAsync();
 
 	static WebResourceResponse RespondWithStream(Stream stream, string contentType, IDictionary<string, string>? requestHeaders) {
 		(string mime, string? encoding) = WebViewCompat.SplitContentType(contentType);
@@ -154,6 +157,7 @@ internal sealed partial class WebView {
 
 	public bool HandleBack() {
 		if (customVideoView != null) { HideCustomVideo(); return true; }
+		if (homeRoot.Length == 0) return false; // homepage belum load (gate izin belum lewat) → minimize.
 		if (!isHomeVisible) {
 			if (navigationIndex > 0) _ = NavigateHistory(-1);
 			else _ = ShowHomeAsync();

@@ -32,6 +32,7 @@ internal sealed partial class WebView {
 	string? activeDownloadId;
 
 	public async Task ShowHomeAsync() {
+		if (homeRoot.Length == 0) return; // Android: gate izin belum selesai — homepage belum boleh load.
 		collectionVersion++;
 		isOpeningCollection = false;
 		isHomeVisible = true;
