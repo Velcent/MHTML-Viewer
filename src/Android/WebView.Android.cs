@@ -22,7 +22,6 @@ internal sealed partial class WebView {
 		root.AddView(viewerWeb, new FrameLayout.LayoutParams(0, 0));
 		root.AddView(titleWeb, new FrameLayout.LayoutParams(0, 0));
 		AWebView.SetWebContentsDebuggingEnabled(true);
-		AWebView.SetWebContentsDebuggingEnabled(true);
 		DownloadService.PauseRequested = PauseFromNotification;
 		return root;
 	}

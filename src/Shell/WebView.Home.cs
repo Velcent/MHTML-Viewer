@@ -285,7 +285,6 @@ internal sealed partial class WebView {
 			DownloadService.ShowResult(job.Entry.Name, job.UpdateMode ? "Update complete." : "Download complete.");
 #endif
 			await RefreshCardsAsync();
-			await RefreshCardsAsync();
 			await PushMetaAsync();
 		} else {
 			job.State = "paused";

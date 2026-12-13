@@ -118,9 +118,7 @@ internal sealed partial class WebView : IDisposable {
 			}
 			try { Directory.CreateDirectory(AppPaths.SharedHomeRoot); return AppPaths.SharedHomeRoot; } catch { }
 		}
-		string fallback = AppPaths.AppExternalHomeRoot;
-		Directory.CreateDirectory(fallback);
-		return fallback;
+		return AppPaths.AppExternalHomeRoot;
 #endif
 	}
 

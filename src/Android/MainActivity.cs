@@ -16,6 +16,11 @@ using Android.Widget;
 	WindowSoftInputMode = SoftInput.AdjustResize)]
 internal sealed class MainActivity : Activity {
 	WebView? shell;
+	bool shellStarted;              // shell baru di-load setelah storage + notification granted
+	bool storagePromptShown;        // layar grant otomatis hanya sekali (cegah loop Settings)
+	bool notificationPromptShown;
+	bool permissionRequestInFlight; // dialog sistem RequestPermissions masih tampil
+	AlertDialog? grantDialog;
 	static bool storageUpgradeDone; // static: selamat dari Recreate, cegah loop
 
 	protected override void OnCreate(Bundle? savedInstanceState) {
@@ -36,9 +41,71 @@ internal sealed class MainActivity : Activity {
 			ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 		root.SetOnApplyWindowInsetsListener(new SystemBarsInsetsListener());
 		SetContentView(root);
-		RequestStorageAccess();
-		RequestNotificationAccess();
+		// JANGAN load apa pun di sini: dulu InitializeAsync langsung jalan → ResolveHomeRoot
+		// fallback → folder Android/data/.../files/MHTMLViewer ke-create selagi proses grant.
+		// Shell baru start lewat ContinuePermissionFlow (OnResume) setelah semua izin beres.
+	}
 
+	// ===== Gate izin: storage dulu → notification → baru load shell =====
+
+	void ContinuePermissionFlow() {
+		if (shellStarted || permissionRequestInFlight) return;
+		if (!HasStorageAccess()) {
+			if (!storagePromptShown) { storagePromptShown = true; RequestStorageAccess(); }
+			else ShowGrantRequiredDialog("Storage access required",
+				"Grant \"All files access\" so MHTML Viewer can open and download docs folders.",
+				OpenStorageSettings);
+			return;
+		}
+		if (!HasNotificationAccess()) {
+			if (!notificationPromptShown) { notificationPromptShown = true; RequestNotificationAccess(); }
+			else ShowGrantRequiredDialog("Notifications required",
+				"Allow notifications so download progress stays visible while the app is in the background.",
+				OpenNotificationSettings);
+			return;
+		}
+		StartShell();
+	}
+
+	bool HasStorageAccess() {
+		if (OperatingSystem.IsAndroidVersionAtLeast(30)) return Android.OS.Environment.IsExternalStorageManager;
+		return CheckSelfPermission(Android.Manifest.Permission.ReadExternalStorage) == Permission.Granted;
+	}
+
+	bool HasNotificationAccess() =>
+		!OperatingSystem.IsAndroidVersionAtLeast(33) ||
+		CheckSelfPermission(Android.Manifest.Permission.PostNotifications) == Permission.Granted;
+
+	void RequestStorageAccess() {
+		if (OperatingSystem.IsAndroidVersionAtLeast(30)) {
+			Native.ShowToast("Grant \"All files access\" so local docs folders can be opened.");
+			OpenStorageSettings();
+		} else if (!HasStorageAccess()) {
+			permissionRequestInFlight = true;
+			RequestPermissions(new[] {
+				Android.Manifest.Permission.ReadExternalStorage,
+				Android.Manifest.Permission.WriteExternalStorage }, 0x51);
+		}
+	}
+
+	void RequestNotificationAccess() {
+		if (OperatingSystem.IsAndroidVersionAtLeast(33) &&
+			CheckSelfPermission(Android.Manifest.Permission.PostNotifications) != Permission.Granted) {
+			permissionRequestInFlight = true;
+			RequestPermissions(new[] { Android.Manifest.Permission.PostNotifications }, 0x52);
+		}
+	}
+
+	public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults) {
+		base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+		if (requestCode is not (0x51 or 0x52)) return;
+		permissionRequestInFlight = false;
+		ContinuePermissionFlow(); // cek ulang izin asli; kalau ditolak → dialog ajakan grant
+	}
+
+	void StartShell() {
+		if (shellStarted || shell == null) return;
+		shellStarted = true;
 		_ = shell.InitializeAsync().ContinueWith(t => {
 			if (t.Exception == null) return;
 			string error = t.Exception.GetBaseException().ToString();
@@ -50,46 +117,66 @@ internal sealed class MainActivity : Activity {
 		});
 	}
 
-	void RequestStorageAccess() {
-		if (OperatingSystem.IsAndroidVersionAtLeast(30)) {
-			if (!Android.OS.Environment.IsExternalStorageManager) {
-				Native.ShowToast("Grant \"All files access\" so local docs folders can be opened.");
-				try {
-					StartActivity(new Intent(Android.Provider.Settings.ActionManageAppAllFilesAccessPermission,
-						Android.Net.Uri.Parse("package:" + PackageName)));
-				} catch (ActivityNotFoundException) {
-					// Sebagian OEM tidak punya layar per-app; buka daftar umum.
-					StartActivity(new Intent(Android.Provider.Settings.ActionManageAllFilesAccessPermission));
-				}
-			}
-		} else if (CheckSelfPermission(Android.Manifest.Permission.ReadExternalStorage) != Permission.Granted) {
-			RequestPermissions(new[] {
-				Android.Manifest.Permission.ReadExternalStorage,
-				Android.Manifest.Permission.WriteExternalStorage }, 0x51);
+	// Izin ditolak terus (dialog sistem sudah tidak muncul lagi): arahkan manual, jangan loop.
+	void ShowGrantRequiredDialog(string title, string message, Action openSettings) {
+		if (grantDialog?.IsShowing == true) return;
+		grantDialog = new AlertDialog.Builder(this)
+			.SetTitle(title)!
+			.SetMessage(message)!
+			.SetCancelable(false)!
+			.SetPositiveButton("Open Settings", (s, e) => openSettings())!
+			.SetNegativeButton("Exit", (s, e) => Native.CloseApp())!
+			.Show();
+	}
+
+	void OpenStorageSettings() {
+		if (!OperatingSystem.IsAndroidVersionAtLeast(30)) { OpenAppDetailsSettings(); return; }
+		try {
+			StartActivity(new Intent(Android.Provider.Settings.ActionManageAppAllFilesAccessPermission,
+				Android.Net.Uri.Parse("package:" + PackageName)));
+		} catch (ActivityNotFoundException) {
+			// Sebagian OEM tidak punya layar per-app; buka daftar umum.
+			StartActivity(new Intent(Android.Provider.Settings.ActionManageAllFilesAccessPermission));
 		}
 	}
 
-	void RequestNotificationAccess() {
-		// Android 13+: tanpa izin ini notifikasi progres download tidak tampil di drawer.
-		if (OperatingSystem.IsAndroidVersionAtLeast(33) &&
-			CheckSelfPermission(Android.Manifest.Permission.PostNotifications) != Permission.Granted)
-			RequestPermissions(new[] { Android.Manifest.Permission.PostNotifications }, 0x52);
+	void OpenNotificationSettings() {
+		try {
+			var intent = new Intent(Android.Provider.Settings.ActionAppNotificationSettings);
+			intent.PutExtra(Android.Provider.Settings.ExtraAppPackage, PackageName);
+			StartActivity(intent);
+		} catch (ActivityNotFoundException) { OpenAppDetailsSettings(); }
 	}
+
+	void OpenAppDetailsSettings() =>
+		StartActivity(new Intent(Android.Provider.Settings.ActionApplicationDetailsSettings,
+			Android.Net.Uri.Parse("package:" + PackageName)));
 
 	protected override void OnResume() {
 		base.OnResume();
 		shell?.ResumeWebViews();
 		Native.TryInstallPending();
+		if (!shellStarted) { ContinuePermissionFlow(); return; }
 		if (!storageUpgradeDone && shell != null && shell.ShouldRestartForStorageUpgrade()) {
 			storageUpgradeDone = true;
 			Recreate(); // OnCreate ulang → ResolveHomeRoot dengan izin sudah true → shared root
 		}
 	}
-	protected override void OnPause() { shell?.PauseWebViews(); State.Save(State.Current); base.OnPause(); }
-	protected override void OnDestroy() { shell?.Dispose(); base.OnDestroy(); }
+	protected override void OnPause() {
+		shell?.PauseWebViews();
+		if (shellStarted) State.Save(State.Current); // jangan tulis state sebelum shell jalan
+		base.OnPause();
+	}
+	protected override void OnDestroy() {
+		grantDialog?.Dismiss();
+		grantDialog = null;
+		shell?.Dispose();
+		base.OnDestroy();
+	}
 
 	public override void OnBackPressed() {
-		if (shell == null || !shell.HandleBack()) Native.Minimize();
+		// Sebelum grant: jangan sentuh shell (HandleBack bisa memicu ShowHomeAsync → load halaman).
+		if (!shellStarted || shell == null || !shell.HandleBack()) Native.Minimize();
 	}
 
 	protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data) {
