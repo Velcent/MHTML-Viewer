@@ -121,6 +121,11 @@ internal sealed partial class WebView {
 		}
 	}
 
+/// <summary>True kalau izin sudah ada tapi root masih fallback → perlu restart untuk naik ke shared root.</summary>
+	public bool ShouldRestartForStorageUpgrade() =>
+		Android.OS.Environment.IsExternalStorageManager &&
+		homeRoot.Equals(AppPaths.AppExternalHomeRoot, StringComparison.OrdinalIgnoreCase);
+
 	static WebResourceResponse RespondWithStream(Stream stream, string contentType, IDictionary<string, string>? requestHeaders) {
 		(string mime, string? encoding) = WebViewCompat.SplitContentType(contentType);
 		long length = stream.Length;

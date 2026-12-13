@@ -16,6 +16,7 @@ using Android.Widget;
 	WindowSoftInputMode = SoftInput.AdjustResize)]
 internal sealed class MainActivity : Activity {
 	WebView? shell;
+	static bool storageUpgradeDone; // static: selamat dari Recreate, cegah loop
 
 	protected override void OnCreate(Bundle? savedInstanceState) {
 		base.OnCreate(savedInstanceState);
@@ -67,7 +68,15 @@ internal sealed class MainActivity : Activity {
 		}
 	}
 
-	protected override void OnResume() { base.OnResume(); shell?.ResumeWebViews(); Native.TryInstallPending(); }
+	protected override void OnResume() {
+		base.OnResume();
+		shell?.ResumeWebViews();
+		Native.TryInstallPending();
+		if (!storageUpgradeDone && shell != null && shell.ShouldRestartForStorageUpgrade()) {
+			storageUpgradeDone = true;
+			Recreate(); // OnCreate ulang → ResolveHomeRoot dengan izin sudah true → shared root
+		}
+	}
 	protected override void OnPause() { shell?.PauseWebViews(); State.Save(State.Current); base.OnPause(); }
 	protected override void OnDestroy() { shell?.Dispose(); base.OnDestroy(); }
 

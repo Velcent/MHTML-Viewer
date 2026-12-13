@@ -107,13 +107,20 @@ internal sealed partial class WebView : IDisposable {
 		}
 		return appBase;
 #elif ANDROID
-		string def = AppPaths.DefaultHomeRoot;
-		Directory.CreateDirectory(def);
-		if (Android.OS.Build.VERSION.SdkInt >= Android.OS.BuildVersionCodes.R && Android.OS.Environment.IsExternalStorageManager) {
-			string pub = Path.Combine(Android.OS.Environment.ExternalStorageDirectory!.AbsolutePath, AppPaths.AppFolderName);
-			if (LooksLikeWorkspaceRoot(pub)) return pub;
+		// Prioritas root (semua di shared storage, bukan folder privat app):
+		//   1. SD card removable: /storage/<vol>/MHTMLViewer
+		//   2. Shared storage bawaan ("internal"): /storage/emulated/0/MHTMLViewer
+		// Keduanya butuh All-files access. Kalau izin ditolak → last resort app-specific external dir.
+		if (Android.OS.Environment.IsExternalStorageManager) {
+			foreach (string volRoot in AppPaths.RemovableStorageRoots()) {
+				string sd = Path.Combine(volRoot, AppPaths.AppFolderName);
+				try { Directory.CreateDirectory(sd); return sd; } catch { /* volume ini gagal, coba berikutnya */ }
+			}
+			try { Directory.CreateDirectory(AppPaths.SharedHomeRoot); return AppPaths.SharedHomeRoot; } catch { }
 		}
-		return def;
+		string fallback = AppPaths.AppExternalHomeRoot;
+		Directory.CreateDirectory(fallback);
+		return fallback;
 #endif
 	}
 
