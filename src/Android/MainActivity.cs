@@ -43,6 +43,7 @@ internal sealed class MainActivity : Activity {
 			ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 		root.SetOnApplyWindowInsetsListener(new SystemBarsInsetsListener());
 		SetContentView(root);
+		Native.SetFullscreen(State.Current.Maximized);
 		// Shell (title bar) langsung load supaya UI tampil selama user grant izin.
 		// Homepage + ResolveHomeRoot baru jalan di InitializeAsync setelah gate izin selesai,
 		// jadi folder fallback Android/data/.../files/MHTMLViewer tidak ke-create duluan.

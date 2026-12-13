@@ -32,8 +32,8 @@ internal sealed partial class WebView {
 		s.JavaScriptEnabled = true;
 		s.DomStorageEnabled = true;
 		s.DatabaseEnabled = true;
-		s.UseWideViewPort = true;
-		s.LoadWithOverviewMode = true;
+		s.UseWideViewPort = false;
+		s.LoadWithOverviewMode = false;
 		s.SetSupportZoom(true);
 		s.BuiltInZoomControls = true;
 		s.DisplayZoomControls = false;
@@ -42,7 +42,8 @@ internal sealed partial class WebView {
 		s.AllowContentAccess = false;
 		s.SetGeolocationEnabled(false);
 		s.SetSupportMultipleWindows(false);
-		web.SetInitialScale(zoomPercent);
+		float density = Native.Activity.Resources!.DisplayMetrics!.Density;
+		web.SetInitialScale((int)Math.Round(zoomPercent * density));
 		web.SetBackgroundColor(Android.Graphics.Color.ParseColor(role == "viewer" ? "#ffffff" : "#1e1e22"));
 		var bridge = new WebMessageBridge(this, role);
 		bridges.Add(bridge);
@@ -62,7 +63,8 @@ internal sealed partial class WebView {
 
 	void ApplyWebViewLayout(int sidebarW, int navWidth) {
 		if (root == null || navWeb == null || viewerWeb == null || titleWeb == null) return;
-		int widthPx = root.Width, heightPx = root.Height;
+		int widthPx = root.Width - root.PaddingLeft - root.PaddingRight;
+		int heightPx = root.Height - root.PaddingTop - root.PaddingBottom;
 		if (widthPx <= 0 || heightPx <= 0) return;
 		int maxSide = Math.Min(MaxSidebarWidth, Native.PxToDp(widthPx) * 3 / 4);
 		sidebarW = Math.Clamp(sidebarW, 0, maxSide);

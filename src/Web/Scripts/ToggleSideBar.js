@@ -49,6 +49,12 @@
 			background: #303640;
 			border-color: #59616c;
 		}
+
+		.sidebarHandle a svg {
+			width: 16px;
+			height: 16px;
+			display: block;
+		}
 	`;
 	document.head.appendChild(style);
 

@@ -5,10 +5,15 @@
 <head>
 	<meta charset="utf-8" />
 	<style>
+		html {
+			height: 100%;
+		}
+
 		body {
 			margin: 0;
 			padding: 0;
 			border: 0;
+			height: 100%;
 			font-family: Segoe UI;
 			background: #1e1e1e;
 			color: white;
@@ -20,7 +25,7 @@
 			display: flex;
 			justify-content: space-between;
 			align-items: center;
-			height: 35px;
+			height: 100%;
 			padding: 0;
 		}
 
@@ -30,6 +35,8 @@
 			gap: 8px;
 			flex: 1;
 			height: 100%;
+			position: relative;
+			z-index: 1;
 		}
 
 		.icon {
@@ -41,23 +48,46 @@
 		.title {
 			font-size: 13px;
 			opacity: 0.9;
-			white-space: nowrap;
-			overflow: hidden;
-			text-overflow: ellipsis;
 			position: absolute;
-			left: 50%;
+			top: 0;
+			bottom: 0;
+			left: clamp(60px, 50%, calc(100% - 268px));
 			transform: translateX(-50%);
+			display: flex;
+			align-items: center;          /* center vertikal eksplisit, tidak mengandalkan static position */
+			justify-content: flex-end;    /* kepanjangan → sisi KIRI yang terpotong */
+			overflow: hidden;
+			max-width: max(120px, calc(100% - 416px));
+			white-space: nowrap;
 			transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
+		}
+
+		.title-inner {
+			display: inline-block;
+			min-width: 100%;
+			text-align: center;
+			white-space: nowrap;
 		}
 
 		.title.hidden {
 			opacity: 0;
 		}
 
+		/* Separator breadcrumb (SVG dari C#, pengganti glyph ⮞ yang tidak ada di font Android). */
+		.tsep {
+			width: 12px;
+			height: 12px;
+			margin: 0 6px;
+			vertical-align: -2px;
+			opacity: 0.55;
+		}
+
 		.controls {
 			display: flex;
 			gap: 0px;
 			height: 100%;
+			position: relative;
+			z-index: 1;
 		}
 
 		.btn {
@@ -78,23 +108,6 @@
 
 		.close:hover {
 			background: #e81123;
-		}
-
-		.loading {
-			position: absolute;
-			left: 50%;
-			transform: translateX(-50%);
-
-			display: flex;
-			align-items: center;
-			gap: 8px;
-			font-size: 12px;
-			opacity: 0.9;
-		}
-
-		.loading.hidden {
-			opacity: 0;
-			pointer-events: none;
 		}
 
 		/* Spinner modern */
@@ -119,12 +132,31 @@
 		}
 
 		.loading {
+			position: absolute;
+			max-width: max(120px, calc(100% - 416px));
+			top: 0; bottom: 0;
+			left: clamp(60px, 50%, calc(100% - 268px));
+			transform: translateX(-50%);
+
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			font-size: 12px;
+			opacity: 0.9;
 			transition: opacity 0.25s ease;
+		}
+
+		.loading.hidden {
+			opacity: 0;
+			pointer-events: none;
 		}
 
 		/* Teks */
 		.loading-text {
 			white-space: nowrap;
+			min-width: 0;
+			overflow: hidden;
+			text-overflow: ellipsis;
 		}
 
 		[data-link] {
@@ -150,7 +182,7 @@
 
 		<div class="left" id="dragArea">
 			<img class="icon" id="appIcon">
-			<div class="title hidden" id="title">MHTML Viewer</div>
+			<div class="title hidden" id="title"><span class="title-inner">MHTML Viewer</span></div>
 			<div class="loading hidden">
 				<div class="spinner"></div>
 				<span class="loading-text">Loading...</span>
@@ -223,7 +255,7 @@
 				first = titleEl.getBoundingClientRect()
 				titleEl.classList.add("hidden");
 				titleTimeout = setTimeout(() => {
-					titleEl.innerHTML = title;
+					titleEl.innerHTML = '<span class="title-inner">' + title + '</span>';
 					titleEl.classList.remove("hidden");
 					titleTimeout = null;
 				}, 100);
@@ -234,7 +266,7 @@
 		function animateTitle(title) {
 			// FLIP-style animation keeps title movement smooth when breadcrumb text changes.
 			titleEl.style.transition = "opacity 0.25s ease";
-			titleEl.innerHTML = title;
+			titleEl.innerHTML = '<span class="title-inner">' + title + '</span>';
 			last = titleEl.getBoundingClientRect();
 			const dx = first.left - last.left;
 			titleEl.style.transform = `translateX(calc(-50% + ${dx}px))`;

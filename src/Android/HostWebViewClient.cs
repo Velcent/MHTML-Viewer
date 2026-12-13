@@ -25,6 +25,9 @@ internal sealed class HostWebViewClient : Android.Webkit.WebViewClient {
 
 	public override void OnPageFinished(AWebView? view, string? url) {
 		string finished = url ?? "";
-		Native.RunOnUi(() => shell.OnPageFinished(role, finished));
+		Native.RunOnUi(() => {
+			if (view != null) WebViewCompat.FlushScripts(view);
+			shell.OnPageFinished(role, finished);
+		});
 	}
 }

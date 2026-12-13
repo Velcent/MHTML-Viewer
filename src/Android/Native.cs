@@ -37,11 +37,13 @@ internal static class Native {
 	public static void Minimize() => Activity.MoveTaskToBack(true);
 	public static void CloseApp() => Activity.Finish();
 
-	public static void ToggleFullscreen() {
-		IsFullscreen = !IsFullscreen;
+	public static void ToggleFullscreen() => SetFullscreen(!IsFullscreen);
+
+	public static void SetFullscreen(bool fullscreen) {
+		IsFullscreen = fullscreen;
 		if (OperatingSystem.IsAndroidVersionAtLeast(30)) {
 			var controller = Activity.Window!.InsetsController!;
-			if (IsFullscreen) {
+			if (fullscreen) {
 				controller.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
 				controller.Hide(WindowInsets.Type.SystemBars());
 			} else {
@@ -49,7 +51,7 @@ internal static class Native {
 			}
 		} else {
 #pragma warning disable CA1422
-			Activity.Window!.DecorView.SystemUiFlags = IsFullscreen
+			Activity.Window!.DecorView.SystemUiFlags = fullscreen
 				? SystemUiFlags.ImmersiveSticky | SystemUiFlags.Fullscreen | SystemUiFlags.HideNavigation |
 				  SystemUiFlags.LayoutStable | SystemUiFlags.LayoutHideNavigation
 				: SystemUiFlags.Visible;

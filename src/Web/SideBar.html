@@ -123,14 +123,15 @@
 			margin-top: 2px;
 			padding: 0;
 			flex: 0 0 12px;
-			text-align: center;
-			font-family: Arial;
-			font-size: 9px;
-			line-height: 18px;
+			display: flex;
+			align-items: center;
+			justify-content: center;
 			color: inherit;
 			background: transparent;
 			border: 0;
 		}
+
+		.arrow svg { width: 10px; height: 10px; display: block; }
 
 		.arrow-button {
 			cursor: pointer;
@@ -168,7 +169,13 @@
 			background: #2a2a30;
 			color: #ddd;
 			cursor: pointer;
+			display: flex;
+			align-items: center;
+			justify-content: center;
 		}
+
+		#btnBack svg,
+		#btnForward svg { width: 16px; height: 16px; display: block; }
 
 		#btnBack:hover,
 		#btnForward:hover {
@@ -236,9 +243,9 @@
 	<div id="app">
 		<div id="sidebar">
 			<div id="toolbarRow">
-				<button id="btnBack" onclick="goBack()">⮜</button>
+				<button id="btnBack" onclick="goBack()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
 				<input id="search" placeholder="Search...">
-				<button id="btnForward" onclick="goForward()">⮞</button>
+				<button id="btnForward" onclick="goForward()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
 			</div>
 			<div id="tree"></div>
 			<div id="error"></div>
@@ -261,8 +268,8 @@
 		let resizeCssToHostScale = 1;
 		const minSidebarWidth = 220;
 		const maxSidebarWidth = 720;
-		const ARROW_CLOSED = "\u2b9e";
-		const ARROW_OPEN = "\u2b9f";
+		const ARROW_CLOSED = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 6l6 6-6 6\"/></svg>";
+		const ARROW_OPEN = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 9l6 6 6-6\"/></svg>";
 
 		function initTree(data, firstPath, state) {
 			// Render cached tree data, restore persisted state, then open the best initial document.
@@ -310,7 +317,7 @@
 			const hasChildren = !node.hideChildren && node.children && node.children.length;
 			const arrow = document.createElement(hasChildren ? "button" : "span");
 			arrow.className = hasChildren ? "arrow arrow-button" : "arrow arrow-placeholder";
-			arrow.textContent = hasChildren ? ARROW_CLOSED : "";
+			arrow.innerHTML = hasChildren ? ARROW_CLOSED : "";
 			if (hasChildren) {
 				arrow.type = "button";
 				arrow.title = "Expand/collapse";
@@ -439,7 +446,7 @@
 
 		function setArrowState(item, arrow) {
 			if (arrow && item.querySelector(":scope > .children")) {
-				arrow.textContent = item.classList.contains("open") ? ARROW_OPEN : ARROW_CLOSED;
+				arrow.innerHTML = item.classList.contains("open") ? ARROW_OPEN : ARROW_CLOSED;
 			}
 		}
 

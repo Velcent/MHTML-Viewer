@@ -190,6 +190,9 @@ internal sealed partial class WebView : IDisposable {
 	}
 
 	// ===== Title bar =====
+	const string TitleSepSvg = "<svg class=\"tsep\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 6l6 6-6 6\"/></svg>";
+	const string NavCollapseSvg = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M15 6l-6 6 6 6\"/></svg>";
+	const string NavExpandSvg = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 6l6 6-6 6\"/></svg>";
 
 	async Task GetTitleLoop() {
 		while (true) {
@@ -202,9 +205,14 @@ internal sealed partial class WebView : IDisposable {
 		}
 	}
 	async Task SetTitle(string title, bool isAnimate = true) {
-		string titleJson = JsonSerializer.Serialize(title, AppJsonContext.Default.String);
+		string titleJson = JsonSerializer.Serialize(FixTitleArrows(title), AppJsonContext.Default.String);
 		await titleWeb!.ExecuteScriptAsync($"setTitle({titleJson}, {isAnimate.ToString().ToLowerInvariant()})");
 	}
+
+	/// <summary>Semua sumber title (GetTitle.js, GetTitleLoop, BuildTitle) lewat sini.
+	/// Glyph ⮞/⮟ tidak ada di font Android -> ganti SVG separator yang sama dengan BuildTitle.</summary>
+	static string FixTitleArrows(string html) => html.Replace("\u2b9e", TitleSepSvg).Replace("\u2b9f", TitleSepSvg);
+
 	async Task UpdateJsTitle(bool animate = true) {
 		try {
 			string animateJson = animate.ToString().ToLowerInvariant();
@@ -216,7 +224,7 @@ internal sealed partial class WebView : IDisposable {
 		if (!string.IsNullOrWhiteSpace(file) && titleCache.TryGetValue(file, out string? cachedTitle)) return cachedTitle;
 		string title;
 		if (!string.IsNullOrWhiteSpace(file) && FindTitleNodeChain(viewerTree, file, out var chain)) {
-			title = string.Join(" \u2b9e ", chain
+			title = string.Join(TitleSepSvg, chain
 				.Where(node => !string.IsNullOrWhiteSpace(node.Name))
 				.Select(node => BuildTitleLink(CleanTreeTitle(node.Name), node.Path, file)));
 		} else {
@@ -330,7 +338,7 @@ internal sealed partial class WebView : IDisposable {
 	}
 	async Task UpdateToggleHandle() {
 		await viewerWeb!.ExecuteScriptAsync(@"
-			document.querySelector('.sidebarHandle a').innerHTML = '" + (State.Current.Collapsed ? "⮞" : "⮜") + @"';
+			document.querySelector('.sidebarHandle a').innerHTML = '" + (State.Current.Collapsed ? NavExpandSvg : NavCollapseSvg) + @"';
 		");
 	}
 	async Task SetNavCollapsed(bool collapsed) =>
