@@ -21,7 +21,10 @@ internal static class FolderPicker {
 		pending = null;
 		if (resultCode != Result.Ok || data?.Data == null) { tcs?.TrySetResult(null); return; }
 		try { Native.Activity.ContentResolver!.TakePersistableUriPermission(data.Data, ActivityFlags.GrantReadUriPermission); } catch { }
-		tcs?.TrySetResult(ResolveTreePath(data.Data));
+		string? path = ResolveTreePath(data.Data);
+		if (path == null)
+			Native.ShowToast("Can't open that folder as a local path. Pick a folder on internal storage / SD card, and grant \"All files access\" if prompted.");
+		tcs?.TrySetResult(path);
 	}
 
 	static string? ResolveTreePath(Android.Net.Uri treeUri) {

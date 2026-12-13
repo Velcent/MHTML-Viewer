@@ -82,10 +82,14 @@ internal sealed partial class WebView {
 	// ===== Adapter callback Android → method bersama =====
 
 	public void OnWebMessage(string source, string json) {
-		switch (source) {
-			case "title": TitleWebMessageReceived(json); break;
-			case "nav": NavWebMessageReceived(json); break;
-			case "viewer": ViewerWebMessageReceived(json); break;
+		try {
+			switch (source) {
+				case "title": TitleWebMessageReceived(json); break;
+				case "nav": NavWebMessageReceived(json); break;
+				case "viewer": ViewerWebMessageReceived(json); break;
+			}
+		} catch (Exception ex) {
+			Android.Util.Log.Error("MHTMLViewer", $"WebMessage '{source}' failed: {ex}");
 		}
 	}
 

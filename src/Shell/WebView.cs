@@ -371,30 +371,34 @@ internal sealed partial class WebView : IDisposable {
 	// ===== Pesan JS → C#: body SATU untuk kedua platform =====
 
 	async void ViewerWebMessageReceived(string json) {
-		using var doc = JsonDocument.Parse(json);
-		JsonElement msg = doc.RootElement;
-		string type = msg.GetProperty("type").GetString() ?? "";
-		switch (type) {
-			case "SetTitle":
-				isTitleUpdated = true;
-				await SetTitle(msg.GetProperty("data").GetString() ?? "", msg.GetProperty("anim").GetBoolean());
-				break;
-			case "UpdateTitle":
-				isTitleUpdated = true;
-				break;
-			case "OpenDocument": {
-				string path = msg.GetProperty("path").GetString() ?? "";
-				string fragment = msg.TryGetProperty("fragment", out JsonElement f) ? f.GetString() ?? "" : "";
-				if (string.IsNullOrWhiteSpace(path)) break;
-				isLoading = true;
-				if (navWeb != null) await navWeb.ExecuteScriptAsync("showLoading()");
-				await OpenDocument(path, fragment);
-				break;
+		try {
+			using var doc = JsonDocument.Parse(json);
+			JsonElement msg = doc.RootElement;
+			string type = msg.GetProperty("type").GetString() ?? "";
+			switch (type) {
+				case "SetTitle":
+					isTitleUpdated = true;
+					await SetTitle(msg.GetProperty("data").GetString() ?? "", msg.GetProperty("anim").GetBoolean());
+					break;
+				case "UpdateTitle":
+					isTitleUpdated = true;
+					break;
+				case "OpenDocument": {
+					string path = msg.GetProperty("path").GetString() ?? "";
+					string fragment = msg.TryGetProperty("fragment", out JsonElement f) ? f.GetString() ?? "" : "";
+					if (string.IsNullOrWhiteSpace(path)) break;
+					isLoading = true;
+					if (navWeb != null) await navWeb.ExecuteScriptAsync("showLoading()");
+					await OpenDocument(path, fragment);
+					break;
+				}
+				default:
+					try { await HandleHomeMessageAsync(type, msg); }
+					catch (Exception ex) { await HomeError(ex.Message); }
+					break;
 			}
-			default:
-				try { await HandleHomeMessageAsync(type, msg); }
-				catch (Exception ex) { await HomeError(ex.Message); }
-				break;
+		} catch (Exception ex) {
+			await ShowError(ex.Message);
 		}
 	}
 
@@ -527,10 +531,10 @@ internal sealed partial class WebView : IDisposable {
 		if (!url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) {
 			isLoading = true;
 			ObserveScriptFault(navWeb!.ExecuteScriptAsync("showLoading()"));
-#if ANDROID
-			return true;
-#elif ANDROID
+#if WINDOWS
 			return false;
+#elif ANDROID
+			return true;
 #endif
 		}
 		if (!TryResolveMhtml(url, out string file, out string fragment)) return true;

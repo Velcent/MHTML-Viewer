@@ -1,3 +1,5 @@
+using Java.Interop;
+
 /// <summary>
 /// Jembatan chrome.webview.postMessage → C#. Shim disuntik host saat load
 /// (file src/Web tetap asli, sama seperti rewrite cid: di Windows).
@@ -6,7 +8,7 @@ internal sealed class WebMessageBridge : Java.Lang.Object {
 	public const string Shim =
 		"(function(){if(window.chrome&&window.chrome.webview&&window.chrome.webview.__mhtml)return;" +
 		"var c=window.chrome||{};c.webview={__mhtml:true," +
-		"postMessage:function(m){try{MhtmlHost.postMessage(typeof m==='string'?m:JSON.stringify(m));}catch(e){}}," +
+		"postMessage:function(m){try{MhtmlHost.postMessage(typeof m==='string'?m:JSON.stringify(m));}catch(e){console.error('MhtmlHost.postMessage failed:',e);}}," +
 		"addEventListener:function(){},removeEventListener:function(){}};window.chrome=c;})();";
 
 	readonly WebView shell;
@@ -18,7 +20,10 @@ internal sealed class WebMessageBridge : Java.Lang.Object {
 	}
 
 	// Dipanggil dari thread JavaBridge; selalu di-marshal ke UI thread.
+	// [Export] WAJIB di .NET Android: tanpa ini JCW tidak membuat method Java-nya,
+	// sehingga MhtmlHost.postMessage undefined di JS dan semua pesan UI gagal diam-diam.
 	[Android.Webkit.JavascriptInterface]
+	[Export("postMessage")]
 	public void postMessage(string json) => Native.RunOnUi(() => shell.OnWebMessage(source, json));
 
 	public static string InjectShim(string html) {
