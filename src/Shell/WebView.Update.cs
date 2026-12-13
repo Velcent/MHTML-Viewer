@@ -201,14 +201,23 @@ internal sealed partial class WebView {
 		appUpdateStatus = "Starting...";
 		using var cts = new CancellationTokenSource();
 		appUpdateCts = cts;
+#if ANDROID
+		DownloadService.Begin(Native.Activity);
+#endif
 		await PushMetaAsync();
 		try {
 			var progress = new Progress<AppUpdateProgress>(p => {
 				appUpdateProgress = p.Percent;
 				appUpdateStatus = p.Status;
+#if ANDROID
+				DownloadService.PublishUpdate(appUpdate?.Version ?? "", p.Percent, p.Status);
+#endif
 				ObserveScriptFault(PushMetaAsync());
 			});
 			string packagePath = await AppUpdateService.DownloadMsiAsync(appUpdate, progress, cts.Token);
+#if ANDROID
+			DownloadService.ShowResult("App update", $"v{appUpdate.Version} downloaded.");
+#endif
 
 			string installDir = InstallLocation.ResolveInstallDir();
 			bool sameVersion = InstallLocation.TryGetInstalledProduct(out string installedVer, out _, out _)
@@ -247,6 +256,9 @@ internal sealed partial class WebView {
 			appUpdateProgress = -1;
 			appUpdateCts = null;
 			await PushMetaAsync();
+#if ANDROID
+			SyncDownloadService();
+#endif
 		}
 	}
 

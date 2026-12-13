@@ -22,6 +22,8 @@ internal sealed partial class WebView {
 		root.AddView(viewerWeb, new FrameLayout.LayoutParams(0, 0));
 		root.AddView(titleWeb, new FrameLayout.LayoutParams(0, 0));
 		AWebView.SetWebContentsDebuggingEnabled(true);
+		AWebView.SetWebContentsDebuggingEnabled(true);
+		DownloadService.PauseRequested = PauseFromNotification;
 		return root;
 	}
 
@@ -184,8 +186,20 @@ internal sealed partial class WebView {
 		customVideoCallback = null;
 		ResizeWebView();
 	}
+	void PauseFromNotification() {
+		if (activeDownloadId != null && downloadJobs.TryGetValue(activeDownloadId, out DownloadJob? job)) job.Cts?.Cancel();
+		appUpdateCts?.Cancel();
+	}
+
+	/// <summary>Service hidup selama ada job aktif/antre atau unduh APK update; mati saat semuanya idle.</summary>
+	internal void SyncDownloadService() {
+		if (activeDownloadId != null || downloadQueue.Count > 0 || isDownloadingUpdate) DownloadService.Begin(Native.Activity);
+		else DownloadService.End();
+	}
 
 	public void Dispose() {
+		DownloadService.PauseRequested = null;
+		DownloadService.End();
 		foreach (var job in downloadJobs.Values) job.Cts?.Cancel();
 		appUpdateCts?.Cancel();
 		archiveSource?.Dispose();

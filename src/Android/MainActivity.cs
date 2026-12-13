@@ -37,6 +37,7 @@ internal sealed class MainActivity : Activity {
 		root.SetOnApplyWindowInsetsListener(new SystemBarsInsetsListener());
 		SetContentView(root);
 		RequestStorageAccess();
+		RequestNotificationAccess();
 
 		_ = shell.InitializeAsync().ContinueWith(t => {
 			if (t.Exception == null) return;
@@ -66,6 +67,13 @@ internal sealed class MainActivity : Activity {
 				Android.Manifest.Permission.ReadExternalStorage,
 				Android.Manifest.Permission.WriteExternalStorage }, 0x51);
 		}
+	}
+
+	void RequestNotificationAccess() {
+		// Android 13+: tanpa izin ini notifikasi progres download tidak tampil di drawer.
+		if (OperatingSystem.IsAndroidVersionAtLeast(33) &&
+			CheckSelfPermission(Android.Manifest.Permission.PostNotifications) != Permission.Granted)
+			RequestPermissions(new[] { Android.Manifest.Permission.PostNotifications }, 0x52);
 	}
 
 	protected override void OnResume() {

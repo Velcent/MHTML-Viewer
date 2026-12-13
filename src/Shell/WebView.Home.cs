@@ -227,9 +227,15 @@ internal sealed partial class WebView {
 		job.State = "downloading";
 		job.Message = string.Empty;
 		job.LastStatus = string.Empty;
+#if ANDROID
+		DownloadService.Begin(Native.Activity);
+#endif
 		var progress = new Progress<DownloadProgress>(p => {
 			if (!ReferenceEquals(job.Cts, cts) || cts.IsCancellationRequested) return;
 			job.Progress = p;
+#if ANDROID
+			DownloadService.PublishDocs(job.Entry.Name, p);
+#endif
 			if (p.Status != job.LastStatus) {
 				if (p.Status == "maintenance")
 					ObserveScriptFault(HomeToast("\"" + job.Entry.Name + "\" is under maintenance. It resumes automatically when maintenance ends.", false));
@@ -275,6 +281,10 @@ internal sealed partial class WebView {
 			RefreshDocsUpdates();
 			await PushJobsAsync();
 			await PushDownloadDoneAsync(job.Entry.Name, null, job.Entry.Id, job.UpdateMode);
+#if ANDROID
+			DownloadService.ShowResult(job.Entry.Name, job.UpdateMode ? "Update complete." : "Download complete.");
+#endif
+			await RefreshCardsAsync();
 			await RefreshCardsAsync();
 			await PushMetaAsync();
 		} else {
@@ -285,6 +295,9 @@ internal sealed partial class WebView {
 		}
 		await PushJobsAsync();
 		await PumpDownloadQueueAsync();
+#if ANDROID
+		SyncDownloadService();
+#endif
 	}
 
 	async Task DeleteDownloadJobAsync(string catalogId) {
