@@ -97,7 +97,11 @@ internal sealed class SevenZipDataSource : IDisposable {
 					.Append(volume.LastWriteTimeUtc.Ticks).Append(';');
 			}
 
+#if WINDOWS
+			string tempMediaDir = Path.Combine(AppPaths.TempDirectory, "ArchiveMedia");
+#elif ANDROID
 			string tempMediaDir = Path.Combine(AppPaths.MediaCacheDirectory, "ArchiveMedia");
+#endif
 			CleanupPartialFiles(tempMediaDir);
 			return new SevenZipDataSource(archive, fingerprint.ToString(), tempMediaDir);
 		} catch (Exception ex) {

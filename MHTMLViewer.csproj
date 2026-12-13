@@ -5,7 +5,6 @@
 		<FileVersion>2.26.12126</FileVersion>
 		<InformationalVersion>2.26.12126</InformationalVersion>
 		<Description>A simple MHTML viewer using WebView2 (Windows) and Android WebView (Android).</Description>
-
 		<OutputType>Exe</OutputType>
 		<TargetFrameworks>net11.0-windows;net11.0;net11.0-android</TargetFrameworks>
 		<Nullable>enable</Nullable>
@@ -14,6 +13,14 @@
 		<NoWarn>$(NoWarn);IL2026;IL2104</NoWarn>
 		<InvariantGlobalization>true</InvariantGlobalization>
 		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+		<PublishReadyToRun>false</PublishReadyToRun>
+		<SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
+		<PublishTrimmed>true</PublishTrimmed>
+		<TrimMode>partial</TrimMode>
+		<DebugType>none</DebugType>
+		<DebugSymbols>false</DebugSymbols>
+		<DebuggerSupport>false</DebuggerSupport>
+		<EnableDefaultItems>false</EnableDefaultItems>
 	</PropertyGroup>
 
 		<PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-windows'">
@@ -23,13 +30,6 @@
 		<PublishSingleFile>true</PublishSingleFile>
 		<EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
 		<IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-		<PublishTrimmed>true</PublishTrimmed>
-		<TrimMode>partial</TrimMode>
-		<SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
-		<PublishReadyToRun>false</PublishReadyToRun>
-		<DebugType>none</DebugType>
-		<DebugSymbols>false</DebugSymbols>
-		<DebuggerSupport>false</DebuggerSupport>
 	</PropertyGroup>
 
 	<PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-android'">
@@ -49,20 +49,8 @@
 		<PublishSingleFile>false</PublishSingleFile>
 		<EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
 		<IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
-		<PublishTrimmed>false</PublishTrimmed>
-		<PublishReadyToRun>false</PublishReadyToRun>
-		<SelfContained>true</SelfContained>
 		<EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
 		<AndroidUseAssemblyStore>true</AndroidUseAssemblyStore>
-		<AndroidLinkMode>None</AndroidLinkMode>
-		<DebugType>portable</DebugType>
-		<DebugSymbols>true</DebugSymbols>
-		<DebuggerSupport>true</DebuggerSupport>
-		<!-- Matikan SEMUA glob default (Compile/None/Content/EmbeddedResource + AndroidAsset/AndroidResource) -->
-		<EnableDefaultItems>false</EnableDefaultItems>
-		<!-- Matikan SEMUA glob bawaan Android (Assets\**, Resources\**, lib\**, dll.) -->
-		<!-- <EnableDefaultAndroidItems>false</EnableDefaultAndroidItems> -->
-		<!-- Matikan glob EmbeddedResource bawaan (**\*.resx): hanya daftar Include eksplisit yang dipakai -->
 		<EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
 	</PropertyGroup>
 
