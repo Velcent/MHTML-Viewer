@@ -73,8 +73,8 @@ internal sealed partial class WebView {
 	async Task OnHomeNavigatedAsync() {
 		VerifyPendingUpdate();
 		InstallLocation.RememberCurrentLocation();
-		RefreshDocsUpdates();
 		ScanIncompleteDownloads();
+		RefreshDocsUpdates();
 		string cardsJson = BuildCardsJson();
 		string catalogJson = JsonSerializer.Serialize(DownloadCatalog.Entries, AppJsonContext.Default.ListDownloadCatalogEntry);
 		string jobsJson = BuildJobsJson();
@@ -250,7 +250,7 @@ internal sealed partial class WebView {
 		DocEntry? doc = null;
 		string? error = null;
 		try {
-			doc = await DocsDownloader.RunAsync(job.Entry, job.Root, progress, cts.Token, job.UpdateMode);
+			doc = await Task.Run(() => DocsDownloader.RunAsync(job.Entry, job.Root, progress, cts.Token, job.UpdateMode));
 		} catch (OperationCanceledException) {
 			error = "paused";
 		} catch (Exception ex) {
@@ -309,6 +309,32 @@ internal sealed partial class WebView {
 		await PumpDownloadQueueAsync();
 	}
 
+	/// <summary>State privat ikut terhapus saat uninstall; arsip lengkap di shared storage
+	/// didaftarkan ulang dari data.json-nya supaya card-nya muncul lagi (tanpa katalog/network).</summary>
+	void ReRegisterCompletedDownloads() {
+		string root = DocsRegistry.DownloadRoot;
+		if (!Directory.Exists(root)) return;
+		foreach (string dir in Directory.EnumerateDirectories(root)) {
+			DocsManifest? manifest = DocsManifestStore.Load(dir);
+			if (manifest is not { Complete: true, Parts.Count: > 0 }) continue;
+			if (!manifest.Parts.All(p => File.Exists(Path.Combine(dir, p.Name)))) continue;
+			string full = Path.GetFullPath(dir);
+			if (State.Current.Docs.Any(d =>
+				Path.GetFullPath(d.Root).Equals(full, StringComparison.OrdinalIgnoreCase) ||
+				(!string.IsNullOrEmpty(manifest.CatalogId) &&
+				 string.Equals(d.CatalogId, manifest.CatalogId, StringComparison.OrdinalIgnoreCase)))) continue;
+			DocsRegistry.AddUser(new DocEntry {
+				Id = "user:" + Guid.NewGuid().ToString("N"),
+				Name = manifest.Name,
+				Root = full,
+				ArchiveDir = full,
+				IsArchive = true,
+				Source = "download",
+				CatalogId = manifest.CatalogId
+			});
+		}
+	}
+
 	void DeleteJobFolder(string root, bool partialsOnly) {
 		try {
 			string full = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
@@ -324,6 +350,7 @@ internal sealed partial class WebView {
 	}
 
 	void ScanIncompleteDownloads() {
+		ReRegisterCompletedDownloads();
 		string root = DocsRegistry.DownloadRoot;
 		if (!Directory.Exists(root)) return;
 		foreach (DownloadCatalogEntry entry in DownloadCatalog.Entries) {
@@ -436,7 +463,12 @@ internal sealed partial class WebView {
 			State.Save(State.Current);
 
 			if (doc.IsArchive) {
-				archiveSource = SevenZipDataSource.TryOpenAt(doc.ArchiveDir ?? workspaceRoot, out string? archiveError);
+				var opened = await Task.Run(() => {
+					var src = SevenZipDataSource.TryOpenAt(doc.ArchiveDir ?? workspaceRoot, out string? err);
+					return (Src: src, Error: err);
+				});
+				archiveSource = opened.Src;
+				string? archiveError = opened.Error;
 				if (archiveSource == null) {
 					await ShowHomeAsync();
 					await HomeError(archiveError != null
@@ -465,10 +497,12 @@ internal sealed partial class WebView {
 			} else {
 				string cachePath = Path.Combine(workspaceRoot, "assets", ViewerCacheStore.FileName);
 				if (!ViewerCacheStore.TryLoad(cachePath, out viewerCache)) {
-					await ShowTitleLoading(50, "Building Link Index...");
-					foreach (var kv in ContentLocationIndexBuilder.Build(baseRoot, workspaceRoot)) contentLocationMap.TryAdd(kv.Key, kv.Value);
+					await ShowTitleLoading(70, "Building Link Index...");
+					await Task.Run(() => {
+						foreach (var kv in ContentLocationIndexBuilder.Build(baseRoot, workspaceRoot)) contentLocationMap.TryAdd(kv.Key, kv.Value);
+					});
 					await ShowTitleLoading(80, "Building File Tree...");
-					List<Node> builtTree = DocumentTreeBuilder.Build(baseRoot, workspaceRoot);
+					List<Node> builtTree = await Task.Run(() => DocumentTreeBuilder.Build(baseRoot, workspaceRoot));
 					string builtFirst = DocumentTreeBuilder.FindFirstTreePath(builtTree);
 					viewerCache = new ViewerCacheData(builtFirst, builtTree,
 						contentLocationMap.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase));

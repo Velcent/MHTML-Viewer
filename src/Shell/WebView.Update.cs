@@ -214,7 +214,7 @@ internal sealed partial class WebView {
 #endif
 				ObserveScriptFault(PushMetaAsync());
 			});
-			string packagePath = await AppUpdateService.DownloadMsiAsync(appUpdate, progress, cts.Token);
+			string packagePath = await Task.Run(() => AppUpdateService.DownloadMsiAsync(appUpdate, progress, cts.Token));
 #if ANDROID
 			DownloadService.ShowResult("App update", $"v{appUpdate.Version} downloaded.");
 #endif
