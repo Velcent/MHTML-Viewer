@@ -4,9 +4,9 @@ using Android.OS;
 using Android.Runtime;
 
 /// <summary>ContentProvider minimal (tanpa AndroidX) untuk menyerahkan APK update ke installer sistem.</summary>
-[Register("com.velcent.mhtmlviewer.UpdateFileProvider")]
+[Register("com.velcent.MHTMLViewer.UpdateFileProvider")]
 internal sealed class UpdateFileProvider : ContentProvider {
-	public const string Authority = "com.velcent.mhtmlviewer.files";
+	public const string Authority = "com.velcent.MHTMLViewer.files";
 
 	public static Android.Net.Uri GetUriForFile(Java.IO.File file) =>
 		Android.Net.Uri.Parse("content://" + Authority + "/" + Android.Net.Uri.Encode(file.Name))!;
