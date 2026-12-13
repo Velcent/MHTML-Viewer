@@ -5,6 +5,10 @@
 <head>
 	<meta charset="utf-8" />
 	<style>
+		* {
+			box-sizing: border-box;
+		}
+
 		html {
 			height: 100%;
 		}
@@ -29,11 +33,23 @@
 			padding: 0;
 		}
 
+		/* Zona drag membungkus icon + area title supaya klik breadcrumb tetap tertangkap. */
+		.drag {
+			display: flex;
+			flex: 1 1 auto;
+			min-width: 0;
+			align-items: center;
+			height: 100%;
+		}
+
+		/* Zona icon selebar icon itu sendiri (24px + margin 2x10px).
+		   Sisa ruang simetris terhadap controls (200px) diurus padding-left titleRegion,
+		   supaya content box title = [200px, W-200px] -> center persis tengah bar. */
 		.left {
 			display: flex;
 			align-items: center;
-			gap: 8px;
-			flex: 1;
+			flex: 0 0 44px;
+			min-width: 44px;
 			height: 100%;
 			position: relative;
 			z-index: 1;
@@ -45,35 +61,43 @@
 			margin: 0 10px;
 		}
 
-		.title {
-			font-size: 13px;
-			opacity: 0.9;
-			position: absolute;
-			top: 0;
-			bottom: 0;
-			left: clamp(60px, 50%, calc(100% - 268px));
-			transform: translateX(-50%);
+		/* Border box region = [44px, W-200px] (area clip sampai batas icon & tombol).
+		   padding-left 156px menggeser content box ke [200px, W-200px] (simetris -> center bar).
+		   direction:rtl + justify-content:safe center =
+		     - muat  -> center persis di tengah bar;
+		     - luber -> anchor kanan, sisi KIRI yang terpotong (tepi kanan tak pernah lewat tombol). */
+		.titleRegion {
+			flex: 1 1 auto;
+			min-width: 0;
+			height: 100%;
 			display: flex;
-			align-items: center;          /* center vertikal eksplisit, tidak mengandalkan static position */
-			justify-content: flex-end;    /* kepanjangan → sisi KIRI yang terpotong */
+			align-items: center;
+			justify-content: center;
+			justify-content: safe center;
+			direction: rtl;
 			overflow: hidden;
-			max-width: max(120px, calc(100% - 416px));
-			white-space: nowrap;
-			transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
+			padding-left: 156px;
 		}
 
-		.title-inner {
-			display: inline-block;
-			min-width: 100%;
-			text-align: center;
+		.title {
+			direction: ltr;
+			flex: 0 0 auto;
+			font-size: 13px;
+			opacity: 0.9;
 			white-space: nowrap;
+			transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
 		}
 
 		.title.hidden {
 			opacity: 0;
 		}
 
-		/* Separator breadcrumb (SVG dari C#, pengganti glyph ⮞ yang tidak ada di font Android). */
+		.title-inner {
+			display: inline-block;
+			white-space: nowrap;
+		}
+
+		/* Separator breadcrumb SVG (pengganti glyph yang tidak ada di font Android). */
 		.tsep {
 			width: 12px;
 			height: 12px;
@@ -86,6 +110,7 @@
 			display: flex;
 			gap: 0px;
 			height: 100%;
+			flex: 0 0 auto;
 			position: relative;
 			z-index: 1;
 		}
@@ -110,6 +135,27 @@
 			background: #e81123;
 		}
 
+		.loading {
+			position: absolute;
+			left: 50%;
+			top: 0;
+			bottom: 0;
+			transform: translateX(-50%);
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			font-size: 12px;
+			opacity: 0.9;
+			max-width: calc(100% - 416px);
+			overflow: hidden;
+			transition: opacity 0.25s ease;
+		}
+
+		.loading.hidden {
+			opacity: 0;
+			pointer-events: none;
+		}
+
 		/* Spinner modern */
 		.spinner {
 			width: 14px;
@@ -118,9 +164,9 @@
 			border-top: 2px solid white;
 			border-radius: 50%;
 			animation: spin 0.8s linear infinite;
+			flex: 0 0 auto;
 		}
 
-		/* Animasi muter */
 		@keyframes spin {
 			from {
 				transform: rotate(0deg);
@@ -131,27 +177,6 @@
 			}
 		}
 
-		.loading {
-			position: absolute;
-			max-width: max(120px, calc(100% - 416px));
-			top: 0; bottom: 0;
-			left: clamp(60px, 50%, calc(100% - 268px));
-			transform: translateX(-50%);
-
-			display: flex;
-			align-items: center;
-			gap: 8px;
-			font-size: 12px;
-			opacity: 0.9;
-			transition: opacity 0.25s ease;
-		}
-
-		.loading.hidden {
-			opacity: 0;
-			pointer-events: none;
-		}
-
-		/* Teks */
 		.loading-text {
 			white-space: nowrap;
 			min-width: 0;
@@ -180,13 +205,18 @@
 
 	<div class="bar">
 
-		<div class="left" id="dragArea">
-			<img class="icon" id="appIcon">
-			<div class="title hidden" id="title"><span class="title-inner">MHTML Viewer</span></div>
-			<div class="loading hidden">
-				<div class="spinner"></div>
-				<span class="loading-text">Loading...</span>
+		<div class="drag" id="dragArea">
+			<div class="left">
+				<img class="icon" id="appIcon">
 			</div>
+			<div class="titleRegion">
+				<div class="title hidden" id="title"><span class="title-inner">MHTML Viewer</span></div>
+			</div>
+		</div>
+
+		<div class="loading hidden">
+			<div class="spinner"></div>
+			<span class="loading-text">Loading...</span>
 		</div>
 
 		<div class="controls">
@@ -203,8 +233,6 @@
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
 			</div>
 		</div>
-
-	</div>
 
 	</div>
 
@@ -256,6 +284,7 @@
 				titleEl.classList.add("hidden");
 				titleTimeout = setTimeout(() => {
 					titleEl.innerHTML = '<span class="title-inner">' + title + '</span>';
+					titleEl.style.transform = "translateX(0)";
 					titleEl.classList.remove("hidden");
 					titleTimeout = null;
 				}, 100);
@@ -265,15 +294,16 @@
 
 		function animateTitle(title) {
 			// FLIP-style animation keeps title movement smooth when breadcrumb text changes.
+			// Title kini flow layout (bukan absolute -50%), jadi basis transform = 0.
 			titleEl.style.transition = "opacity 0.25s ease";
 			titleEl.innerHTML = '<span class="title-inner">' + title + '</span>';
 			last = titleEl.getBoundingClientRect();
 			const dx = first.left - last.left;
-			titleEl.style.transform = `translateX(calc(-50% + ${dx}px))`;
+			titleEl.style.transform = `translateX(${dx}px)`;
 			requestAnimationFrame(() => {
 				requestAnimationFrame(() => {
 					titleEl.style.transition = "";
-					titleEl.style.transform = "translateX(-50%)";
+					titleEl.style.transform = "translateX(0)";
 				});
 			});
 			lastIsAnimate = true;
