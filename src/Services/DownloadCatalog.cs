@@ -19,6 +19,7 @@ internal static class DownloadCatalog {
 	public static readonly string[] TagPatterns = {
 		"UE-Docs-*",
 		"Unity-Docs-*",
+		"Blender-Docs-*",
 	};
 
 	const string ReleasesApi = "https://api.github.com/repos/Velcent/MHTML-Viewer/releases?per_page=100";
