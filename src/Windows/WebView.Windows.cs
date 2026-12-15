@@ -201,13 +201,35 @@ internal sealed partial class WebView {
 
 	async void ViewerWebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs e) {
 		if (viewerWeb == null) return;
-		if (IsLocalMediaUrl(e.Request.Uri) && archiveSource == null) return; // folder mapping
-		if (!TryResolveResource(e.Request.Uri, out var payload)) return;
-		if (payload.ArchivePath != null) {
-			await ServeArchiveEntryAsync(e, payload.ArchivePath, payload.ContentType);
+		string url = e.Request.Uri;
+		if (IsLocalMediaUrl(url) && archiveSource == null) return; // folder mapping
+
+		bool isVirtualHost = false;
+		if (Uri.TryCreate(url, UriKind.Absolute, out var u) &&
+			u.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase)) {
+			isVirtualHost = true;
+			// Root dokumen & cid: tetap lewat pipeline lama; sisanya sajikan dari workspace/archive.
+			if (!IsCurrentRootUrl(url) && !u.AbsolutePath.StartsWith("/cid/", StringComparison.OrdinalIgnoreCase)) {
+				if (TryResolveWorkspaceAssetUrl(url, out string rel, out string mime)) {
+					if (archiveSource != null) { await ServeArchiveEntryAsync(e, rel, mime); return; }
+					if (TryResolveWorkspacePath(rel, out string full)) { RespondWithStream(e, File.OpenRead(full), mime); return; }
+				}
+				RespondNotFound(e); // jangan pernah lepas ke jaringan (ERR_NAME_NOT_RESOLVED)
+				return;
+			}
+		}
+
+		if (!TryResolveResource(url, out var payload)) {
+			if (isVirtualHost || IsLocalMediaUrl(url)) RespondNotFound(e);
 			return;
 		}
+		if (payload.ArchivePath != null) { await ServeArchiveEntryAsync(e, payload.ArchivePath, payload.ContentType); return; }
 		RespondWithStream(e, payload.Data!, payload.ContentType);
+	}
+
+	void RespondNotFound(CoreWebView2WebResourceRequestedEventArgs e) {
+		e.Response = viewerWeb!.Environment.CreateWebResourceResponse(
+			new MemoryStream(Array.Empty<byte>()), 404, "Not Found", "Content-Type: text/plain");
 	}
 
 	async Task ServeArchiveEntryAsync(CoreWebView2WebResourceRequestedEventArgs e, string relativePath, string contentType) {

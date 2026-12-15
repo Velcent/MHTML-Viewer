@@ -497,14 +497,10 @@ internal sealed partial class WebView : IDisposable {
 			await ShowError(ex.Message);
 		}
 	}
-
-	// ===== Keputusan navigasi: SATU fungsi, dipanggil adapter kedua platform =====
-	// return true = batalkan navigasi default (e.Cancel / ShouldOverrideUrlLoading).
-
 	public bool ShouldOverrideUrl(string url, bool isMainFrame) {
 		if (url == "app://toggleSidebar") { _ = ToggleSidebar(); return true; }
 		if (IsDocumentResourceUrl(url)) {
-			if (TryResolveSiblingPath(url, out string siblingFile, out string siblingFragment) && IsDocumentFile(siblingFile)) {
+			if (TryResolveVirtualDocument(url, out string siblingFile, out string siblingFragment) && IsDocumentFile(siblingFile)) {
 				_ = OpenDocument(siblingFile, siblingFragment);
 				return true;
 			}
@@ -819,10 +815,54 @@ internal sealed partial class WebView : IDisposable {
 		if (addHistory) AddHistory(NavigationEntry.Document(file, fragment));
 		viewerWeb!.Navigate(BuildDocumentRootUrl());
 	}
-
+	string currentRootUrl = string.Empty;
 	string BuildDocumentRootUrl() {
 		int version = ++documentNavigationVersion;
-		return $"https://{DocumentResourceHost}/document/{version}/index.html";
+		currentRootUrl = $"https://{DocumentResourceHost}/document/{version}/{EscapeWorkspaceUrlPath(currentFilePath)}";
+		return currentRootUrl;
+	}
+	static string EscapeWorkspaceUrlPath(string relative) =>
+		string.Join('/', relative.Split('/').Select(Uri.EscapeDataString));
+
+	bool IsCurrentRootUrl(string url) =>
+		url.Equals(currentRootUrl, StringComparison.OrdinalIgnoreCase);
+
+	/// <summary>/document/{version}/{path-workspace} -> path workspace (query/fragment dibuang Uri).</summary>
+	bool TryGetDocumentVirtualPath(string url, out string workspaceRel) {
+		workspaceRel = string.Empty;
+		if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+		if (!uri.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase)) return false;
+		string path = Uri.UnescapeDataString(uri.AbsolutePath);
+		if (!path.StartsWith("/document/", StringComparison.OrdinalIgnoreCase)) return false;
+		string rest = path["/document/".Length..];
+		int slash = rest.IndexOf('/');
+		if (slash < 0 || slash == rest.Length - 1) return false;
+		workspaceRel = rest[(slash + 1)..];
+		return true;
+	}
+
+	/// <summary>Link antar dokumen di mode virtual: root sendiri jangan di-open ulang (hindari loop).</summary>
+	bool TryResolveVirtualDocument(string url, out string file, out string fragment) {
+		file = string.Empty; fragment = string.Empty;
+		if (IsCurrentRootUrl(url)) return false;
+		if (!TryGetDocumentVirtualPath(url, out string rel)) return false;
+		return TryResolveDocumentPath(rel, out file, out fragment);
+	}
+
+	/// <summary>Aset (css/js/woff/gambar) di host virtual: petakkan langsung ke entri workspace/archive.</summary>
+	bool TryResolveWorkspaceAssetUrl(string url, out string workspaceRel, out string mime) {
+		workspaceRel = string.Empty; mime = "application/octet-stream";
+		if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+		if (!uri.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase)) return false;
+		string rel;
+		if (TryGetDocumentVirtualPath(url, out string r)) rel = r;
+		else rel = Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/'); // href site-root (/StaticFilesConfig/...)
+		if (string.IsNullOrEmpty(rel)) return false;
+		if (!TryResolveWorkspacePath(rel, out string full)) return false;
+		if (!WorkspaceFileExists(full)) return false;
+		workspaceRel = ToWorkspacePath(full);
+		mime = GetMime(workspaceRel);
+		return true;
 	}
 	void AddHistory(NavigationEntry entry) {
 		if (navigationIndex >= 0 && navigationIndex < navigationHistory.Count &&

@@ -16,7 +16,10 @@ internal sealed record CatalogFetchResult(CatalogFetchStatus Status, DownloadCat
 /// The resolved list is cached on disk so it still works offline.
 /// </summary>
 internal static class DownloadCatalog {
-	public static readonly string[] TagPatterns = { "UE-Docs-*" };
+	public static readonly string[] TagPatterns = {
+		"UE-Docs-*",
+		"Unity-Docs-*",
+	};
 
 	const string ReleasesApi = "https://api.github.com/repos/Velcent/MHTML-Viewer/releases?per_page=100";
 	const string ReleaseByTagApi = "https://api.github.com/repos/Velcent/MHTML-Viewer/releases/tags/";

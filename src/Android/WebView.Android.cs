@@ -110,18 +110,44 @@ internal sealed partial class WebView {
 
 	// ShouldOverrideUrl sudah ada di Shell/WebView.cs (dipakai kedua platform).
 
-	public WebResourceResponse? InterceptRequest(IWebResourceRequest? request) {
-		if (request?.Url == null) return null;
-		string url = request.Url.ToString()!;
-		if (!TryResolveResource(url, out var payload)) return null;
-		try {
-			Stream stream = payload.Data ?? archiveSource!.OpenRead(payload.ArchivePath!);
-			return RespondWithStream(stream, payload.ContentType, request.RequestHeaders);
-		} catch {
-			return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
-				new Dictionary<string, string> { ["Access-Control-Allow-Origin"] = "*" },
-				new MemoryStream(Array.Empty<byte>()));
+	internal WebResourceResponse? InterceptRequest(IWebResourceRequest? request) {
+		string url = request?.Url?.ToString() ?? string.Empty;
+		if (string.IsNullOrEmpty(url)) return null;
+
+		// 1) [BARU] Aset virtual (css/js/woff/gambar) dari URL mirrored -> entri workspace/archive.
+		//    Di dalamnya root dokumen & /cid/ return null, jadi lanjut ke pipeline lama di bawah.
+		//    Aset virtual yang tak ada di capture langsung 404 lokal (tidak pernah null ke jaringan).
+		WebResourceResponse? virtualAsset = BuildVirtualAssetResponse(url);
+		if (virtualAsset != null) return virtualAsset;
+
+		// 2) Media (video/audio) dilayani lokal di kedua mode: archive = stream, loose = disk.
+		if (IsLocalMediaUrl(url)) {
+			if (TryResolveLocalMediaPath(url, out string mediaFull)) {
+				try {
+					Stream media = archiveSource != null
+						? archiveSource.OpenRead(ToWorkspacePath(mediaFull))
+						: File.OpenRead(mediaFull);
+					return CreateAssetResponse(GetMime(mediaFull), media);
+				} catch { /* jatuh ke 404 di bawah */ }
+			}
+			return NotFoundResponse();
 		}
+
+		// 3) Pipeline lama: root dokumen, /cid/, dan aset absolut hasil capture MHTML.
+		if (!TryResolveResource(url, out var payload))
+			return IsVirtualOrMediaHost(url) ? NotFoundResponse() : null;
+
+		if (payload.ArchivePath != null) {
+			try {
+				Stream? archiveStream = archiveSource!.OpenRead(payload.ArchivePath);
+				return archiveStream != null
+					? CreateAssetResponse(payload.ContentType, archiveStream)
+					: NotFoundResponse();
+			} catch { return NotFoundResponse(); }
+		}
+		return payload.Data != null
+			? CreateAssetResponse(payload.ContentType, payload.Data)
+			: NotFoundResponse();
 	}
 
 	/// <summary>True kalau izin sudah ada tapi root masih fallback → perlu restart untuk naik ke shared root.</summary>
@@ -154,6 +180,52 @@ internal sealed partial class WebView {
 		headers["Content-Length"] = length.ToString();
 		return new WebResourceResponse(mime, encoding, 200, "OK", headers, stream);
 	}
+
+	/// <summary>
+	/// Padanan cabang virtual-asset di ViewerWebResourceRequested (Windows).
+	/// Return null = biar pipeline lama (TryResolveResource: root dokumen, cid:, media) yang menangani.
+	/// Dipanggil dari background thread ShouldInterceptRequest; OpenRead sinkron aman di sini.
+	/// </summary>
+	internal WebResourceResponse? BuildVirtualAssetResponse(string url) {
+		if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
+		if (!uri.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase)) return null;
+		if (IsCurrentRootUrl(url)) return null; // root HTML tetap lewat currentDocument
+		if (uri.AbsolutePath.StartsWith("/cid/", StringComparison.OrdinalIgnoreCase)) return null; // part MHTML tetap lewat tabel cid
+
+		if (TryResolveWorkspaceAssetUrl(url, out string rel, out string mime)) {
+			Stream? data = null;
+			try {
+				data = archiveSource != null
+					? archiveSource.OpenRead(rel)                                   // mode archive (.7z)
+					: TryResolveWorkspacePath(rel, out string full) ? File.OpenRead(full) : null; // mode loose
+			} catch { data = null; }
+			if (data != null) return CreateAssetResponse(mime, data);
+		}
+		return NotFoundResponse(); // aset tak ada di capture: 404 lokal, jangan ke jaringan
+	}
+
+	internal static WebResourceResponse CreateAssetResponse(string mime, Stream data) {
+		// WebResourceResponse minta mimeType dan encoding terpisah; GetMime gabung ("text/css; charset=utf-8").
+		int sep = mime.IndexOf(';');
+		string type = sep > 0 ? mime[..sep].Trim() : mime;
+		string? encoding = type.StartsWith("text/", StringComparison.Ordinal)
+			|| type is "application/json" or "application/javascript" or "image/svg+xml"
+			? "utf-8"
+			: null;
+		return new WebResourceResponse(type, encoding, data);
+	}
+
+	internal static WebResourceResponse NotFoundResponse() {
+		return new WebResourceResponse(
+			"text/plain", "utf-8", 404, "Not Found",
+			new Dictionary<string, string>(),
+			new MemoryStream(Array.Empty<byte>()));
+	}
+
+	internal static bool IsVirtualOrMediaHost(string url) =>
+		Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+		(uri.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase) ||
+		uri.Host.Equals(LocalMediaHost, StringComparison.OrdinalIgnoreCase));
 
 	// ===== Lifecycle & video fullscreen =====
 
