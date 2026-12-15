@@ -100,6 +100,7 @@ internal sealed partial class WebView {
 		switch (role) {
 			case "title": _ = UpdateMaximizeState(); break;
 			case "nav":
+				ApplyZoom();
 				var init = pendingSidebarInit;
 				pendingSidebarInit = null;
 				if (init != null) _ = init();

@@ -42,18 +42,59 @@
 			height: 100%;
 		}
 
-		/* Zona icon selebar icon itu sendiri (24px + margin 2x10px).
-		   Sisa ruang simetris terhadap controls (200px) diurus padding-left titleRegion,
-		   supaya content box title = [200px, W-200px] -> center persis tengah bar. */
+		/* Zona kiri: icon app + Home + zoom in/out + label persen.
+		Total = 44 (icon) + 3x34 (tombol) + 46 (label) = 192px. */
 		.left {
 			display: flex;
 			align-items: center;
-			flex: 0 0 44px;
-			min-width: 44px;
+			flex: 0 0 146px;
+			min-width: 146px;
 			height: 100%;
 			position: relative;
 			z-index: 1;
 		}
+
+		/* Tombol aksi kiri (Home, zoom) — lebih ramping dari tombol window. */
+		.tbtn {
+			width: 34px;
+			height: 100%;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			cursor: pointer;
+			border-radius: 4px;
+			color: white;
+		}
+
+		.tbtn:hover { background: #333; }
+		.tbtn svg { width: 16px; height: 16px; display: block; }
+
+		/* Label persen zoom; klik = reset ke 100%. */
+		.zoom-label {
+			position: absolute;
+			left: calc(100% + 6px);
+			top: 50%;
+			transform: translateY(-50%);
+			padding: 2px 8px;
+			font-size: 11px;
+			line-height: 1;
+			white-space: nowrap;
+			background: #2d2d30;
+			border: 1px solid #3f3f46;
+			border-radius: 10px;
+			opacity: 0;
+			pointer-events: none;
+			transition: opacity 0.25s ease;
+			z-index: 2;
+		}
+
+		.zoom-label.visible {
+			opacity: 1;
+			pointer-events: auto;
+			cursor: pointer;
+		}
+
+		.zoom-label:hover { opacity: 1; }
 
 		.icon {
 			width: 24px;
@@ -76,7 +117,8 @@
 			justify-content: safe center;
 			direction: rtl;
 			overflow: hidden;
-			padding-left: 156px;
+			padding-left: 4px;
+			padding-right: 0;
 		}
 
 		.title {
@@ -146,7 +188,7 @@
 			gap: 8px;
 			font-size: 12px;
 			opacity: 0.9;
-			max-width: calc(100% - 416px);
+			max-width: calc(100% - 316px);
 			overflow: hidden;
 			transition: opacity 0.25s ease;
 		}
@@ -208,6 +250,16 @@
 		<div class="drag" id="dragArea">
 			<div class="left">
 				<img class="icon" id="appIcon">
+				<div class="tbtn" onclick="goHome()" title="Home">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></svg>
+				</div>
+				<div class="tbtn" onclick="zoomIn()" title="Zoom in">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/><path d="M11 8v6M8 11h6"/></svg>
+				</div>
+				<div class="tbtn" onclick="zoomOut()" title="Zoom out">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/><path d="M8 11h6"/></svg>
+				</div>
+				<div class="zoom-label" id="zoomLabel" onclick="zoomReset()" title="Reset zoom (100%)">100%</div>
 			</div>
 			<div class="titleRegion">
 				<div class="title hidden" id="title"><span class="title-inner">MHTML Viewer</span></div>
@@ -220,9 +272,6 @@
 		</div>
 
 		<div class="controls">
-			<div class="btn" onclick="goHome()" title="Home">
-				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></svg>
-			</div>
 			<div class="btn" onclick="min()" title="Minimize">
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg>
 			</div>
@@ -261,6 +310,29 @@
 		function closeApp() {
 			host.postMessage({ type: "close" });
 		}
+
+		function zoomIn() { host.postMessage({ type: "zoomIn" }); }
+		function zoomOut() { host.postMessage({ type: "zoomOut" }); }
+		function zoomReset() { host.postMessage({ type: "zoomReset" }); }
+
+		let zoomHideTimeout = null;
+
+		// Dipanggil dari C# lewat ExecuteScriptAsync.
+		// show = true hanya dari aksi zoom user; navigasi/startup cuma update teks (silent).
+		function setZoom(percent, show) {
+			const label = document.getElementById("zoomLabel");
+			label.textContent = percent + "%";
+			if (!show) return;
+			label.classList.add("visible");
+			if (zoomHideTimeout) clearTimeout(zoomHideTimeout);
+			zoomHideTimeout = setTimeout(() => {
+				label.classList.remove("visible");
+				zoomHideTimeout = null;
+			}, 1200);
+		}
+
+		// Sinkronkan label dengan zoom tersimpan saat title bar selesai load.
+		host.postMessage({ type: "zoomQuery" });
 
 		// Public API called from C# through ExecuteScriptAsync.
 
@@ -350,6 +422,8 @@
 
 		let lastClick = 0;
 		drag.addEventListener("mousedown", e => {
+			// Tombol Home/zoom: klik biasa, jangan mulai drag window / toggle maximize.
+			if (e.target.closest(".tbtn, .zoom-label")) return;
 			// Breadcrumb links are forwarded to the C# navigation pipeline.
 			const el = e.target.closest('[data-link]');
 			if (el) {

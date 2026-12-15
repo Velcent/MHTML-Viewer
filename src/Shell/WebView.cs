@@ -387,6 +387,53 @@ internal sealed partial class WebView : IDisposable {
 		State.Save(State.Current);
 	}
 
+	// ===== Zoom konten: semua surface (sidebar, viewer, homepage, media) =====
+	const double ZoomMin = 0.5;        // 50%
+	const double ZoomMax = 3.0;        // 300%
+	const double ZoomStep = 0.1;       // 10% per klik
+	const double NavBaseZoom = 0.8;    // faktor dasar sidebar (sebelumnya hardcode di partial Windows)
+	const double ViewerBaseZoom = 0.9; // faktor dasar viewer
+
+	double CurrentZoom {
+		get {
+			double z = State.Current.Zoom;
+			if (z <= 0) return 1.0; // state lama/korup
+			return Math.Clamp(z, ZoomMin, ZoomMax);
+		}
+	}
+
+	void StepZoom(double direction) => SetZoom(CurrentZoom + direction * ZoomStep);
+
+	void SetZoom(double zoom) {
+		State.Current.Zoom = Math.Clamp(Math.Round(zoom, 2), ZoomMin, ZoomMax);
+		State.Save(State.Current);
+		ApplyZoom();
+		ObserveScriptFault(UpdateZoomLabel(show: true));
+	}
+
+	/// <summary>Terapkan zoom ke semua surface konten. Title bar sengaja tetap 100%
+	/// supaya tinggi bar dan tombol window stabil. Dipanggil ulang tiap navigasi selesai.</summary>
+	void ApplyZoom() {
+		double z = CurrentZoom;
+	#if WINDOWS
+		if (navController != null) navController.ZoomFactor = NavBaseZoom * z;
+		if (viewerController != null) viewerController.ZoomFactor = ViewerBaseZoom * z;
+	#elif ANDROID
+		// CSS zoom di <html>: absolut & idempoten, dikalikan di atas base scale (80/90).
+		string js = "document.documentElement.style.zoom='" +
+			z.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "';";
+		if (navWeb != null) ObserveScriptFault(navWeb.ExecuteScriptAsync(js));
+		if (viewerWeb != null) ObserveScriptFault(viewerWeb.ExecuteScriptAsync(js));
+	#endif
+		ObserveScriptFault(UpdateZoomLabel());
+	}
+
+	async Task UpdateZoomLabel(bool show = false) {
+		int percent = (int)Math.Round(CurrentZoom * 100);
+		string showJson = show ? "true" : "false";
+		await titleWeb!.ExecuteScriptAsync($"setZoom({percent}, {showJson})");
+	}
+
 	// ===== Pesan JS → C#: body SATU untuk kedua platform =====
 
 	async void ViewerWebMessageReceived(string json) {
@@ -426,6 +473,10 @@ internal sealed partial class WebView : IDisposable {
 		JsonElement msg = doc.RootElement;
 		switch (msg.GetProperty("type").GetString() ?? "") {
 			case "home": await ShowHomeAsync(); break;
+			case "zoomIn": StepZoom(+1); break;
+			case "zoomOut": StepZoom(-1); break;
+			case "zoomReset": SetZoom(1.0); break;
+			case "zoomQuery": await UpdateZoomLabel(); break;
 			case "OpenLink":
 				string url = msg.GetProperty("url").GetString() ?? "";
 				if (url == "#") await viewerWeb!.ExecuteScriptAsync("window.scrollTo(0, 0)");
@@ -584,6 +635,7 @@ internal sealed partial class WebView : IDisposable {
 
 	async Task ViewerNavigationCompleted(string url) {
 		try {
+			ApplyZoom();
 			if (isHomeVisible) { await OnHomeNavigatedAsync(); return; }
 			if (!string.IsNullOrEmpty(url) && IsLocalMediaUrl(url)) {
 				string title = Path.GetFileName(new Uri(url).LocalPath);

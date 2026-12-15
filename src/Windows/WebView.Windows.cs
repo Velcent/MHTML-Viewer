@@ -118,15 +118,20 @@ internal sealed partial class WebView {
 		navWeb.Settings.AreDefaultContextMenusEnabled = false;
 		viewerWeb.Settings.AreDefaultContextMenusEnabled = true;
 		titleWeb.Settings.AreDefaultContextMenusEnabled = false;
-		navController.ZoomFactor = 0.8;
-		viewerController.ZoomFactor = 0.9;
 		titleController.ZoomFactor = 1.0;
+		// Zoom bawaan (ctrl+wheel / ctrl+-) dimatikan: satu pintu lewat tombol title bar,
+		// supaya sidebar + viewer + homepage + label persen selalu sinkron.
+		navWeb.Settings.IsZoomControlEnabled = false;
+		viewerWeb.Settings.IsZoomControlEnabled = false;
+		titleWeb.Settings.IsZoomControlEnabled = false;
+		ApplyZoom();
 
 		// Adapter tipis: event WebView2 → method bersama.
 		titleWeb.WebMessageReceived += (_, e) => TitleWebMessageReceived(e.WebMessageAsJson);
 		titleWeb.NavigationCompleted += async (_, _) => await UpdateMaximizeState();
 		navWeb.WebMessageReceived += (_, e) => NavWebMessageReceived(e.WebMessageAsJson);
 		navWeb.NavigationCompleted += (_, _) => {
+			ApplyZoom();
 			var init = pendingSidebarInit;
 			pendingSidebarInit = null;
 			if (init != null) _ = init();

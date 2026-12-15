@@ -42,6 +42,10 @@ internal sealed class AppState {
 
 	/// <summary>Versi yang gagal dipasang berulang → auto-update diblokir untuk versi ini.</summary>
 	[JsonPropertyName("updateBlockedVersion")] public string? UpdateBlockedVersion { get; set; }
+
+	/// <summary>Level zoom konten (1.0 = 100%); berlaku untuk sidebar + viewer termasuk homepage.</summary>
+	[JsonPropertyName("zoom")]
+	public double Zoom { get; set; } = 1.0;
 }
 
 /// <summary>
