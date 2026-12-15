@@ -72,9 +72,18 @@ internal sealed partial class WebView {
 		int navXDp = -Math.Max(0, navWidth - sidebarW);
 		int titleH = Native.Dp(TitleBarHeight);
 		SetBounds(titleWeb, 0, 0, widthPx, titleH);
-		SetBounds(navWeb, Native.Dp(navXDp), titleH, Native.Dp(navWidth), heightPx - titleH);
-		SetBounds(viewerWeb, Native.Dp(sidebarW), titleH, widthPx - Native.Dp(sidebarW), heightPx - titleH);
+
+		float z = (float)CurrentZoom;
+		float inv = 1f / z;
+		int contentH = (int)Math.Round((heightPx - titleH) * inv);
+		int navW = (int)Math.Round(Native.Dp(navWidth) * inv);
+		int viewW = (int)Math.Round((widthPx - Native.Dp(sidebarW)) * inv);
+		SetBounds(navWeb, Native.Dp(navXDp), titleH, navW, contentH);
+		SetBounds(viewerWeb, Native.Dp(sidebarW), titleH, viewW, contentH);
+		navWeb.PivotX = 0; navWeb.PivotY = 0; navWeb.ScaleX = z; navWeb.ScaleY = z;
+		viewerWeb.PivotX = 0; viewerWeb.PivotY = 0; viewerWeb.ScaleX = z; viewerWeb.ScaleY = z;
 	}
+
 	static void SetBounds(View v, int x, int y, int w, int h) {
 		var lp = (FrameLayout.LayoutParams)v.LayoutParameters!;
 		lp.Width = Math.Max(0, w); lp.Height = Math.Max(0, h);

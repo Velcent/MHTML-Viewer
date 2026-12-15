@@ -413,17 +413,15 @@ internal sealed partial class WebView : IDisposable {
 
 	/// <summary>Terapkan zoom ke semua surface konten. Title bar sengaja tetap 100%
 	/// supaya tinggi bar dan tombol window stabil. Dipanggil ulang tiap navigasi selesai.</summary>
+/// <summary>Terapkan zoom ke semua surface konten. Title bar sengaja tetap 100%
+/// supaya tinggi bar dan tombol window stabil. Dipanggil ulang tiap navigasi selesai.</summary>
 	void ApplyZoom() {
 		double z = CurrentZoom;
 	#if WINDOWS
 		if (navController != null) navController.ZoomFactor = NavBaseZoom * z;
 		if (viewerController != null) viewerController.ZoomFactor = ViewerBaseZoom * z;
 	#elif ANDROID
-		// CSS zoom di <html>: absolut & idempoten, dikalikan di atas base scale (80/90).
-		string js = "document.documentElement.style.zoom='" +
-			z.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "';";
-		if (navWeb != null) ObserveScriptFault(navWeb.ExecuteScriptAsync(js));
-		if (viewerWeb != null) ObserveScriptFault(viewerWeb.ExecuteScriptAsync(js));
+		ApplyWebViewLayout(GetCurrentSidebarWidth());
 	#endif
 		ObserveScriptFault(UpdateZoomLabel());
 	}
