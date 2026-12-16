@@ -35,5 +35,10 @@ dotnet publish -c Release -f net11.0-android -r android-arm64 -o publish\android
 - [UnrealEngine 5.9 Documentation](https://github.com/Velcent/MHTML-Viewer/releases/tag/UE-Docs-5.9)
 - [Unity 6.7 Documentation](https://github.com/Velcent/MHTML-Viewer/releases/tag/Unity-Docs-6.7)
 - [Blender 5.3 Documentation](https://github.com/Velcent/MHTML-Viewer/releases/tag/Blender-Docs-5.3)
+
+<details>
+<summary>Old Collections</summary>
+	
 - [UnrealEngine 5.8 Documentation](https://archive.org/download/epic-games-offline-documentation/UE-Docs-5.8/)
 - [Fortnite Documentation](https://archive.org/download/epic-games-offline-documentation/Fortnite/)
+</details>
