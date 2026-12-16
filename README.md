@@ -21,14 +21,15 @@ A simple MHTML viewer using WebView2.
 - Runtime state and WebView2 user data are stored under the system temp directory in `MHTMLViewer/`.
 
 ## Build
-
+- Windows
 ```powershell
-dotnet build -c Release
 dotnet publish -c Release -f net11.0-windows -r win-x64 -o publish\win-x64
+dotnet build src\Installer\MHTMLViewer.wixproj -c Release -o publish\win-x64 -p:ProductVersion=2.26.12151
 ```
-
-> [!CAUTION]
-> The non-Windows target currently builds only the console fallback; the WebView2 UI is implemented for Windows.
+- Android
+```powershell
+dotnet publish -c Release -f net11.0-android -r android-arm64 -o publish\android-arm64
+```
 
 ## Collections
 - [UnrealEngine 5.9 Offline Documentation](https://archive.org/download/epic-games-offline-documentation/UE-Docs-5.9/)
