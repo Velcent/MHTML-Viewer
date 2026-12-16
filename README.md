@@ -1,6 +1,6 @@
 # MHTML Viewer
 
-A simple MHTML viewer using WebView2.
+A simple mhtml viewer for offline documentation.
 
 <a href="#"><img src="Preview.gif" width="800"></a>
 
@@ -32,6 +32,8 @@ dotnet publish -c Release -f net11.0-android -r android-arm64 -o publish\android
 ```
 
 ## Collections
-- [UnrealEngine 5.9 Offline Documentation](https://archive.org/download/epic-games-offline-documentation/UE-Docs-5.9/)
-- [UnrealEngine 5.8 Offline Documentation](https://archive.org/download/epic-games-offline-documentation/UE-Docs-5.8/)
-- [Fortnite Offline Documentation](https://archive.org/download/epic-games-offline-documentation/Fortnite/)
+- [UnrealEngine 5.9 Documentation](https://github.com/Velcent/MHTML-Viewer/releases/tag/UE-Docs-5.9)
+- [Unity 6.7 Documentation](https://github.com/Velcent/MHTML-Viewer/releases/tag/Unity-Docs-6.7)
+- [Blender 5.3 Documentation](https://github.com/Velcent/MHTML-Viewer/releases/tag/Blender-Docs-5.3)
+- [UnrealEngine 5.8 Documentation](https://archive.org/download/epic-games-offline-documentation/UE-Docs-5.8/)
+- [Fortnite Documentation](https://archive.org/download/epic-games-offline-documentation/Fortnite/)
