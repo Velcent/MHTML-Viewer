@@ -74,6 +74,28 @@ internal sealed partial class WebView {
 				if (doc?.CatalogId != null) await StartDownloadAsync(doc.CatalogId, updateMode: true);
 				break;
 			}
+			case "setCardView":
+				State.Current.CardView = msg.GetProperty("value").GetString() == "list" ? "list" : "grid";
+				State.Save(State.Current);
+				await PushMetaAsync();
+				break;
+			case "setCardSort":
+				State.Current.CardSort = NormalizeSortChoice(msg.GetProperty("value").GetString());
+				State.Save(State.Current);
+				await PushMetaAsync();
+				break;
+			case "setDocsSort":
+				State.Current.DocsSort = NormalizeSortChoice(msg.GetProperty("value").GetString());
+				State.Save(State.Current);
+				await PushMetaAsync();
+				break;
+			case "setTheme": {
+				string t = msg.GetProperty("value").GetString() ?? "system";
+				State.Current.Theme = t is "light" or "dark" ? t : "system";
+				State.Save(State.Current);
+				await PushMetaAsync();
+				break;
+			}
 		}
 	}
 
@@ -142,10 +164,16 @@ internal sealed partial class WebView {
 			docUpdates,
 			appUpdateStatus,
 			appUpdate != null && string.Equals(State.Current.UpdateBlockedVersion, appUpdate.Version, StringComparison.OrdinalIgnoreCase),
-			InstallLocation.ResolveInstallDir()
+			InstallLocation.ResolveInstallDir(),
+			State.Current.CardView,
+			State.Current.CardSort,
+			State.Current.DocsSort,
+			State.Current.Theme
 		);
 		return JsonSerializer.Serialize(meta, AppJsonContext.Default.HomeMeta);
 	}
+
+	static string NormalizeSortChoice(string? value) => value is "asc" or "desc" ? value : "none";
 
 	async Task PushMetaAsync() {
 		if (!isHomeVisible || viewerWeb == null || !homePageReady) return;

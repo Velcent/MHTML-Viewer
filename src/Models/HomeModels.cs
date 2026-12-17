@@ -86,4 +86,8 @@ internal sealed record HomeMeta(
 	[property: JsonPropertyName("docUpdates")] List<DocUpdateInfo> DocUpdates,
 	[property: JsonPropertyName("updateStatus")] string UpdateStatus,
 	[property: JsonPropertyName("updateBlocked")] bool UpdateBlocked,
-	[property: JsonPropertyName("installDir")] string InstallDir);
+	[property: JsonPropertyName("installDir")] string InstallDir,
+	[property: JsonPropertyName("cardView")] string CardView,
+	[property: JsonPropertyName("cardSort")] string CardSort,
+	[property: JsonPropertyName("docsSort")] string DocsSort,
+	[property: JsonPropertyName("theme")] string Theme);

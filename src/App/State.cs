@@ -46,6 +46,14 @@ internal sealed class AppState {
 	/// <summary>Level zoom konten (1.0 = 100%); berlaku untuk sidebar + viewer termasuk homepage.</summary>
 	[JsonPropertyName("zoom")]
 	public double Zoom { get; set; } = 1.0;
+	/// <summary>Tampilan card homepage: grid | list.</summary>
+	[JsonPropertyName("cardView")] public string CardView { get; set; } = "grid";
+	/// <summary>Sort card homepage: none | asc | desc.</summary>
+	[JsonPropertyName("cardSort")] public string CardSort { get; set; } = "none";
+	/// <summary>Sort daftar Download Docs: none | asc | desc.</summary>
+	[JsonPropertyName("docsSort")] public string DocsSort { get; set; } = "none";
+	/// <summary>Tema homepage: system | light | dark.</summary>
+	[JsonPropertyName("theme")] public string Theme { get; set; } = "system";
 }
 
 /// <summary>

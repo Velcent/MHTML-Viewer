@@ -3,125 +3,174 @@
 <head>
 <meta charset="utf-8">
 <style>
-	* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #5a5f6b transparent; }
-	body { margin: 0; min-height: 100vh; background: #17171a; color: #e8e8ec; font-family: Segoe UI; user-select: none; display: flex; flex-direction: column; }
+	:root {
+		--bg:#17171a; --surface:#232329; --surface2:#2a2a30; --hover:#26262e; --btn-hover:#343a45;
+		--border:#303038; --border2:#3a3a44;
+		--text:#e8e8ec; --text-dim:#9a9aa5; --text-mid:#cfcfd6; --placeholder:#6c6c76;
+		--accent:#4cafef; --accent-deep:#2b8fd6; --accent-bg:#173a52; --accent-border:#2b6d99; --accent-text:#bfe3ff;
+		--danger:#e5484d; --danger-bg:#5a2027; --danger-border:#8a3038; --danger-text:#ffd9de;
+		--warn:#f0c36d; --success:#46c07a; --ok-bg:#1d3a2a; --ok-text:#b8f0cc;
+		--scrim:rgba(10,10,12,.6); --scrim2:rgba(15,15,18,.7);
+		--scroll-thumb:#505564; --scroll-thumb-hover:#6a7080; --shadow:0 6px 18px rgba(0,0,0,.4);
+	}
+	:root[data-theme="light"] {
+		--bg:#f2f4f8; --surface:#ffffff; --surface2:#e8ebf1; --hover:#eef1f6; --btn-hover:#dfe3ea;
+		--border:#d9dde5; --border2:#c3c9d4;
+		--text:#1d2129; --text-dim:#5f6675; --text-mid:#39404e; --placeholder:#9aa1af;
+		--accent:#0b7dc4; --accent-deep:#085e93; --accent-bg:#ddeefb; --accent-border:#8fc6ea; --accent-text:#0a5686;
+		--danger:#d33a40; --danger-bg:#fbe4e6; --danger-border:#eeacb1; --danger-text:#8c1f26;
+		--warn:#9a6b00; --success:#1f8f52; --ok-bg:#ddf3e4; --ok-text:#14532d;
+		--scrim:rgba(30,34,42,.35); --scrim2:rgba(30,34,42,.4);
+		--scroll-thumb:#b7bdc9; --scroll-thumb-hover:#9aa2b1; --shadow:0 6px 18px rgba(30,34,42,.18);
+	}
+	* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+	body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font-family: Segoe UI; user-select: none; display: flex; flex-direction: column; }
 	.hidden { display: none !important; }
 	#page { width: 100%; max-width: 1040px; margin: 0 auto; padding: 42px 36px 80px; flex: 1; display: flex; flex-direction: column; }
 	#header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 	#headerLeft { display: flex; align-items: flex-start; gap: 12px; }
 	#header h1 { margin: 0 0 4px; font-size: 24px; font-weight: 600; }
-	#header p { margin: 0 0 28px; color: #9a9aa5; font-size: 13px; }
+	#header p { margin: 0 0 28px; color: var(--text-dim); font-size: 13px; }
 	#headerActions { display: flex; gap: 10px; flex: 0 0 auto; }
 	#backBtn { margin-top: 2px; }
 	.view { flex: 1; display: flex; flex-direction: column; }
 	#cards { display: grid; grid-template-columns: repeat(auto-fit, 180px); justify-content: center; align-content: center; gap: 16px; flex: 1; }
+	#cards.listMode { display: flex; flex-direction: column; gap: 0; align-content: stretch; }
 	#cardsEmpty { text-align: center; margin: 30px 0; }
-	.card { position: relative; background: #232329; border: 1px solid #303038; border-radius: 12px; padding: 26px 16px 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: pointer; min-height: 152px; transition: border-color .15s, transform .15s, background .15s; }
-	.card:hover { border-color: #4cafef; background: #26262e; transform: translateY(-2px); }
+	.card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 26px 16px 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: pointer; min-height: 152px; transition: border-color .15s, transform .15s, background .15s; }
+	.card:hover { border-color: var(--accent); background: var(--hover); transform: translateY(-2px); }
 	.card.add { border-style: dashed; }
 	.card.missing { opacity: .5; }
 	.cardIcon svg { width: 46px; height: 46px; }
 	.cardIcon img { width: 50px; height: 50px; object-fit: contain; }
-	.kind-archive .cardIcon { color: #4cafef; }
-	.kind-folder .cardIcon { color: #d8b45a; }
-	.kind-add .cardIcon { color: #9a9aa5; }
+	.kind-archive .cardIcon { color: var(--accent); }
+	.kind-folder .cardIcon { color: var(--warn); }
+	.kind-add .cardIcon { color: var(--text-dim); }
 	.kind-download .cardIcon svg { width: 54px; height: 54px; }
-	.card.updating { border-color: #2b6d99; }
+	.card.updating { border-color: var(--accent-border); }
 	.card.updating .cardIcon svg { width: 54px; height: 54px; }
+	.ringTrack { stroke: var(--surface2); }
 	.ringFg { transition: stroke-dashoffset .35s linear, stroke .2s ease; }
+	.ringFg.c-accent { stroke: var(--accent); } .ringFg.c-warn { stroke: var(--warn); } .ringFg.c-dim { stroke: var(--text-dim); }
+	.ringLabel.c-accent { fill: var(--accent); } .ringLabel.c-warn { fill: var(--warn); } .ringLabel.c-dim { fill: var(--text-dim); }
 	.cardName { font-size: 14px; font-weight: 600; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-	.cardSub { font-size: 11px; color: #9a9aa5; }
-	.cardUpdate { padding: 4px 12px; font-size: 11px; border-radius: 999px; background: #173a52; border: 1px solid #2b6d99; color: #bfe3ff; cursor: pointer; }
-	.cardUpdate:hover { background: #1d4a68; }
-	.cardVersion { position: absolute; top: 8px; left: 8px; height: 24px; padding: 0 9px; border-radius: 999px; background: #3a3a44; color: #cfcfd6; font-size: 11px; font-weight: 600; display: flex; align-items: center; }
-	.cardDelete { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border: none; border-radius: 50%; background: #3a3a44; color: #ccc; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 11px; }
-	.cardDelete:hover { background: #e5484d; color: #fff; }
-	/* toolbar search + sort (dipakai homepage & Download Docs) */
-	.toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
-	.searchWrap { flex: 1; display: flex; align-items: center; gap: 8px; background: #232329; border: 1px solid #303038; border-radius: 8px; padding: 0 12px; height: 36px; transition: border-color .15s; }
-	.searchWrap:focus-within { border-color: #2b6d99; }
-	.searchWrap svg { width: 16px; height: 16px; color: #9a9aa5; flex: 0 0 16px; }
-	.searchWrap input { flex: 1; background: transparent; border: none; outline: none; color: #e8e8ec; font-size: 13px; font-family: Segoe UI; }
-	.searchWrap input::placeholder { color: #6c6c76; }
+	.cardSub { font-size: 11px; color: var(--text-dim); }
+	.cardUpdate { padding: 4px 12px; font-size: 11px; border-radius: 999px; background: var(--accent-bg); border: 1px solid var(--accent-border); color: var(--accent-text); cursor: pointer; }
+	.cardUpdate:hover { filter: brightness(1.15); }
+	.cardVersion { position: absolute; top: 8px; left: 8px; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--surface2); color: var(--text-mid); font-size: 11px; font-weight: 600; display: flex; align-items: center; }
+	.cardDelete { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border: none; border-radius: 50%; background: var(--surface2); color: var(--text-mid); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 11px; }
+	.cardDelete:hover { background: var(--danger); color: #fff; }
+	/* baris mode list */
+	.cardRow { position: relative; display: flex; align-items: center; gap: 14px; padding: 12px 8px; border-bottom: 1px solid var(--border); cursor: pointer; transition: background .15s; }
+	.cardRow:hover { background: var(--hover); }
+	.cardRow.missing { opacity: .5; }
+	.cardRow .cardIcon { width: 40px; height: 40px; flex: 0 0 40px; display: flex; align-items: center; justify-content: center; }
+	.cardRow .cardIcon svg { width: 34px; height: 34px; }
+	.cardRow .cardIcon img { width: 38px; height: 38px; object-fit: contain; }
+	.rowInfo { flex: 1; min-width: 0; }
+	.rowName { display: flex; align-items: center; gap: 8px; min-width: 0; }
+	.cardRow .cardName { text-align: left; font-size: 14px; -webkit-line-clamp: 1; }
+	.rowVersion { flex: 0 0 auto; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--surface2); color: var(--text-mid); font-size: 11px; font-weight: 600; display: flex; align-items: center; }
+	.cardRow .cardSub { margin-top: 2px; }
+	.cardRow .cardDelete { position: static; flex: 0 0 24px; }
+	.cardRow .cardUpdate { flex: 0 0 auto; }
+	/* toolbar search + sort + view */
+	.toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+	.searchWrap { flex: 1; min-width: 200px; display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0 12px; height: 36px; transition: border-color .15s; }
+	.searchWrap:focus-within { border-color: var(--accent-border); }
+	.searchWrap svg { width: 16px; height: 16px; color: var(--text-dim); flex: 0 0 16px; }
+	.searchWrap input { flex: 1; background: transparent; border: none; outline: none; color: var(--text); font-size: 13px; font-family: Segoe UI; }
+	.searchWrap input::placeholder { color: var(--placeholder); }
 	.sortWrap { position: relative; }
-	.sortBtn.active { border-color: #2b6d99; color: #bfe3ff; }
-	.sortMenu { position: absolute; top: 40px; right: 0; background: #232329; border: 1px solid #3a3a44; border-radius: 8px; overflow: hidden; z-index: 60; min-width: 150px; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
-	.sortOpt { padding: 9px 14px; font-size: 13px; color: #ddd; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-	.sortOpt:hover { background: #26262e; }
-	.sortOpt.active { color: #bfe3ff; }
-	.sortOpt.active::after { content: "\2713"; color: #4cafef; }
+	.sortBtn.active { border-color: var(--accent-border); color: var(--accent-text); }
+	.sortMenu { position: absolute; top: 40px; right: 0; background: var(--surface); border: 1px solid var(--border2); border-radius: 8px; overflow: hidden; z-index: 60; min-width: 150px; box-shadow: var(--shadow); }
+	.sortOpt { padding: 9px 14px; font-size: 13px; color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+	.sortOpt:hover { background: var(--hover); }
+	.sortOpt.active { color: var(--accent-text); }
+	.sortOpt.active::after { content: "\2713"; color: var(--accent); }
+	.viewToggle { display: flex; border: 1px solid var(--border2); border-radius: 8px; overflow: hidden; }
+	.viewToggle button { width: 40px; height: 34px; border: none; background: var(--surface2); color: var(--text-dim); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+	.viewToggle button + button { border-left: 1px solid var(--border2); }
+	.viewToggle button.active { background: var(--accent-bg); color: var(--accent-text); }
+	.viewToggle button svg { width: 16px; height: 16px; }
 	/* list grup nesting */
 	#groupList, #versionList { display: flex; flex-direction: column; }
-	.gRow { display: flex; align-items: center; gap: 10px; padding: 12px 6px; border-bottom: 1px solid #2c2c34; }
-	.chev { width: 26px; height: 26px; flex: 0 0 26px; border: none; background: transparent; color: #9a9aa5; cursor: pointer; display: flex; align-items: center; justify-content: center; border-radius: 6px; }
-	.chev:hover { background: #2a2a30; color: #e8e8ec; }
+	.gRow { display: flex; align-items: center; gap: 10px; padding: 12px 6px; border-bottom: 1px solid var(--border); }
+	.chev { width: 26px; height: 26px; flex: 0 0 26px; border: none; background: transparent; color: var(--text-dim); cursor: pointer; display: flex; align-items: center; justify-content: center; border-radius: 6px; }
+	.chev:hover { background: var(--surface2); color: var(--text); }
 	.chev svg { width: 16px; height: 16px; transition: transform .18s ease; }
 	.chev.open svg { transform: rotate(90deg); }
 	.chevSpacer { width: 26px; flex: 0 0 26px; }
-	.gIcon { width: 40px; height: 40px; flex: 0 0 40px; display: flex; align-items: center; justify-content: center; color: #4cafef; }
+	.gIcon { width: 40px; height: 40px; flex: 0 0 40px; display: flex; align-items: center; justify-content: center; color: var(--accent); }
 	.gIcon img { width: 38px; height: 38px; object-fit: contain; }
 	.gIcon svg { width: 34px; height: 34px; }
 	.gInfo { flex: 1; cursor: pointer; min-width: 0; }
 	.gName { font-size: 15px; font-weight: 600; }
-	.gMeta { font-size: 12px; color: #9a9aa5; margin-top: 2px; }
-	.gInfo:hover .gName { color: #4cafef; }
-	.verRow { display: flex; align-items: center; gap: 14px; padding: 12px 6px; border-bottom: 1px solid #2c2c34; }
-	.verBadge { min-width: 64px; height: 28px; padding: 0 12px; border-radius: 999px; background: #3a3a44; color: #cfcfd6; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+	.gMeta { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+	.gInfo:hover .gName { color: var(--accent); }
+	.verRow { display: flex; align-items: center; gap: 14px; padding: 12px 6px; border-bottom: 1px solid var(--border); }
+	.verBadge { min-width: 64px; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--surface2); color: var(--text-mid); font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
 	.verInfo { flex: 1; }
-	.verMeta { font-size: 12px; color: #9a9aa5; margin-top: 2px; }
-	/* job cards di halaman proses */
+	.verMeta { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+	/* job cards halaman proses */
 	#groupJobs { display: flex; flex-direction: column; gap: 16px; }
-	.gJob { background: #232329; border: 1px solid #303038; border-radius: 12px; padding: 18px; }
+	.gJob { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
 	.gJobHead { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 	.gJobHead .gIcon { width: 34px; height: 34px; flex: 0 0 34px; }
 	.gJobTitle { flex: 1; font-size: 15px; font-weight: 600; }
-	.gJobTitle small { display: block; font-size: 12px; color: #9a9aa5; font-weight: 400; }
-	.bar { height: 10px; border-radius: 999px; background: #2a2a30; overflow: hidden; }
-	.barFill { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, #2b8fd6, #4cafef); transition: width .25s ease; }
-	.dlStats { font-size: 12px; color: #cfcfd6; margin-top: 8px; }
+	.gJobTitle small { display: block; font-size: 12px; color: var(--text-dim); font-weight: 400; }
+	.bar { height: 10px; border-radius: 999px; background: var(--surface2); overflow: hidden; }
+	.barFill { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, var(--accent-deep), var(--accent)); transition: width .25s ease; }
+	.dlStats { font-size: 12px; color: var(--text-mid); margin-top: 8px; }
 	.dlStatus { font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
 	.dlParts { margin-top: 12px; }
 	.partRow { display: grid; grid-template-columns: 96px 1fr 48px; gap: 10px; align-items: center; margin: 6px 0; font-size: 12px; }
-	.partBar { height: 6px; border-radius: 999px; background: #2a2a30; overflow: hidden; }
-	.partFill { height: 100%; width: 0; background: #4cafef; transition: width .25s ease; }
-	.partFill.done { background: #46c07a; }
-	.partState { text-align: right; color: #9a9aa5; }
+	.partBar { height: 6px; border-radius: 999px; background: var(--surface2); overflow: hidden; }
+	.partFill { height: 100%; width: 0; background: var(--accent); transition: width .25s ease; }
+	.partFill.done { background: var(--success); }
+	.partState { text-align: right; color: var(--text-dim); }
 	.gJobActions { display: flex; gap: 10px; margin-top: 14px; }
-	#groupEmpty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: #9a9aa5; }
+	#groupEmpty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: var(--text-dim); }
 	.viewFooter { display: flex; justify-content: center; gap: 10px; margin-top: 22px; }
-	.muted { color: #9a9aa5; } .small { font-size: 11px; } .warn { color: #f0c36d; }
-	#overlay { position: fixed; inset: 0; background: rgba(10,10,12,.6); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; z-index: 100; }
-	#dialog { width: min(560px, 92vw); max-height: 86vh; overflow-y: auto; background: #232329; border: 1px solid #3a3a44; border-radius: 12px; padding: 22px 24px; }
+	.muted { color: var(--text-dim); } .small { font-size: 11px; } .warn { color: var(--warn); }
+	#overlay { position: fixed; inset: 0; background: var(--scrim); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; z-index: 100; }
+	#dialog { width: min(560px, 92vw); max-height: 86vh; overflow-y: auto; background: var(--surface); border: 1px solid var(--border2); border-radius: 12px; padding: 22px 24px; }
 	#dialog h2 { margin: 0 0 16px; font-size: 17px; }
-	.choice { display: flex; gap: 14px; align-items: center; padding: 14px; border: 1px solid #303038; border-radius: 10px; cursor: pointer; margin-bottom: 10px; }
-	.choice:hover { border-color: #4cafef; background: #26262e; }
-	.choice svg { width: 34px; height: 34px; color: #4cafef; flex: 0 0 34px; }
-	.choice b { display: block; font-size: 14px; } .choice span { font-size: 12px; color: #9a9aa5; }
+	.choice { display: flex; gap: 14px; align-items: center; padding: 14px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; margin-bottom: 10px; }
+	.choice:hover { border-color: var(--accent); background: var(--hover); }
+	.choice svg { width: 34px; height: 34px; color: var(--accent); flex: 0 0 34px; }
+	.choice b { display: block; font-size: 14px; } .choice span { font-size: 12px; color: var(--text-dim); }
 	.footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
-	.btn { padding: 8px 16px; border: 1px solid #3a3a44; border-radius: 8px; background: #2a2a30; color: #ddd; font-size: 13px; cursor: pointer; }
-	.btn:hover { background: #343a45; }
+	.btn { padding: 8px 16px; border: 1px solid var(--border2); border-radius: 8px; background: var(--surface2); color: var(--text); font-size: 13px; cursor: pointer; }
+	.btn:hover { background: var(--btn-hover); }
 	.btn:disabled { opacity: .5; cursor: default; }
-	.btn.accent { background: #173a52; border-color: #2b6d99; color: #bfe3ff; }
-	.btn.accent:hover:not(:disabled) { background: #1d4a68; }
-	.btn.danger { background: #5a2027; border-color: #8a3038; color: #ffd9de; }
-	.btn.danger:hover { background: #7a2830; }
-	.btn.icon { width: 40px; height: 32px; padding: 0; display: flex; align-items: center; justify-content: center; }
+	.btn.accent { background: var(--accent-bg); border-color: var(--accent-border); color: var(--accent-text); }
+	.btn.accent:hover:not(:disabled) { filter: brightness(1.15); }
+	.btn.danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-text); }
+	.btn.danger:hover { filter: brightness(1.15); }
+	.btn.icon { width: 40px; height: 34px; padding: 0; display: flex; align-items: center; justify-content: center; }
 	.btn.icon svg { width: 16px; height: 16px; }
 	.btn.big { padding: 12px 28px; font-size: 15px; }
+	.settingRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
+	.settingLabel { font-size: 13px; color: var(--text); }
+	.seg { display: flex; border: 1px solid var(--border2); border-radius: 8px; overflow: hidden; }
+	.seg button { border: none; background: var(--surface2); color: var(--text-dim); font-size: 12px; padding: 7px 14px; cursor: pointer; }
+	.seg button + button { border-left: 1px solid var(--border2); }
+	.seg button.active { background: var(--accent-bg); color: var(--accent-text); }
 	#diskLabel, #autoInstallLabel { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 14px; cursor: pointer; }
-	#diskWarn { font-size: 12px; color: #f0c36d; margin: 8px 0 0; }
+	#diskWarn { font-size: 12px; color: var(--warn); margin: 8px 0 0; }
 	#deleteText { font-size: 13px; overflow-wrap: anywhere; }
-	#busyOverlay { position: fixed; inset: 0; background: rgba(15,15,18,.7); display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; z-index: 90; backdrop-filter: blur(2px); }
-	.spinner { width: 36px; height: 36px; border: 3px solid #444; border-top-color: #4cafef; border-radius: 50%; animation: spin .7s linear infinite; }
+	#busyOverlay { position: fixed; inset: 0; background: var(--scrim2); display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; z-index: 90; backdrop-filter: blur(2px); }
+	.spinner { width: 36px; height: 36px; border: 3px solid var(--border2); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; }
 	@keyframes spin { to { transform: rotate(360deg); } }
-	#pill { position: fixed; right: 16px; bottom: 16px; background: #232329; border: 1px solid #2b6d99; color: #bfe3ff; border-radius: 999px; padding: 8px 16px; font-size: 12px; cursor: pointer; z-index: 80; }
-	#pill:hover { background: #26303c; }
+	#pill { position: fixed; right: 16px; bottom: 16px; background: var(--surface); border: 1px solid var(--accent-border); color: var(--accent-text); border-radius: 999px; padding: 8px 16px; font-size: 12px; cursor: pointer; z-index: 80; }
+	#pill:hover { background: var(--hover); }
 	#toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: 72vw; padding: 10px 16px; border-radius: 8px; font-size: 13px; z-index: 120; overflow-wrap: anywhere; }
-	#toast.ok { background: #1d3a2a; color: #b8f0cc; } #toast.error { background: #5a2027; color: #ffd9de; }
+	#toast.ok { background: var(--ok-bg); color: var(--ok-text); } #toast.error { background: var(--danger-bg); color: var(--danger-text); }
 	#settingsBtn svg { width: 16px; height: 16px; }
 	::-webkit-scrollbar { width: 10px; }
-	::-webkit-scrollbar-thumb { background: #505564; border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
-	::-webkit-scrollbar-thumb:hover { background: #6a7080; border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+	::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+	::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
 </style>
 </head>
 <body>
@@ -159,6 +208,14 @@
 						<div class="sortOpt" data-mode="desc">Descending</div>
 					</div>
 				</div>
+				<div class="viewToggle">
+					<button id="viewGridBtn" title="Grid view">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+					</button>
+					<button id="viewListBtn" title="List view">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.4" fill="currentColor" stroke="none"/></svg>
+					</button>
+				</div>
 			</div>
 			<div id="cards"></div>
 			<p id="cardsEmpty" class="muted hidden"></p>
@@ -186,9 +243,7 @@
 
 		<div id="viewGroup" class="view hidden">
 			<div id="groupJobs"></div>
-			<div id="groupEmpty" class="hidden">
-				<div>No download started yet.</div>
-			</div>
+			<div id="groupEmpty" class="hidden"><div>No download started yet.</div></div>
 			<div class="viewFooter">
 				<button class="btn accent big" id="groupDownloadBtn" onclick="openVersions(currentGroupId)">Download</button>
 			</div>
@@ -211,6 +266,14 @@
 				<h2>Settings</h2>
 				<p id="verText" class="muted"></p>
 				<p id="installDirText" class="muted small"></p>
+				<div class="settingRow">
+					<span class="settingLabel">Theme</span>
+					<div class="seg" id="themeSeg">
+						<button data-theme="system">System</button>
+						<button data-theme="light">Light</button>
+						<button data-theme="dark">Dark</button>
+					</div>
+				</div>
 				<label id="autoInstallLabel"><input type="checkbox" id="autoInstall"> Auto install update</label>
 				<p class="muted small">When enabled, a new app version is downloaded and installed automatically at startup.</p>
 				<p id="settingsStatus" class="muted"></p>
@@ -241,13 +304,11 @@
 	let deleteId = null, deleteJobId = null, toastTimer = null;
 	let nav = [{ view: "home" }];
 	let currentGroupId = null;
-	// Download Docs list: search + sort + collapse (default collapse)
-	let searchTerm = "";
-	let sortMode = "none";
+	let searchTerm = "", sortMode = "none";
 	const expandedGroups = new Set();
-	// Homepage cards: search + sort
-	let homeSearchTerm = "";
-	let homeSortMode = "none";
+	let homeSearchTerm = "", homeSortMode = "none", homeViewMode = "grid";
+	let themeMode = "system";
+	const themeMq = window.matchMedia("(prefers-color-scheme: light)");
 
 	const ICONS = {
 		add: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="19"/><path d="M24 15v18M15 24h18"/></svg>`,
@@ -269,18 +330,34 @@
 	function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 	function iconImg(uri, fallback) { return uri ? `<img src="${uri}" alt="">` : fallback; }
 	function groupById(id, list) {
-		for (const g of (list || groups)) {
-			if (g.id === id) return g;
-			const c = groupById(id, g.children);
-			if (c) return c;
-		}
+		for (const g of (list || groups)) { if (g.id === id) return g; const c = groupById(id, g.children); if (c) return c; }
 		return null;
 	}
 	function groupJobs(groupId) { return jobs.filter(j => j.groupId === groupId); }
 	function jobPercent(j) { const p = j.progress; return p && p.total > 0 ? Math.min(100, p.done * 100 / p.total) : 0; }
 	function radialSvg() {
 		const C = (2 * Math.PI * 20).toFixed(2);
-		return `<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="none" stroke="#2a2a30" stroke-width="4"/><circle class="ringFg" cx="24" cy="24" r="20" fill="none" stroke="#4cafef" stroke-width="4" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C}" transform="rotate(-90 24 24)"/><text class="ringLabel" x="24" y="24" text-anchor="middle" dominant-baseline="central" fill="#4cafef" font-size="11" font-weight="600">0%</text></svg>`;
+		return `<svg viewBox="0 0 48 48"><circle class="ringTrack" cx="24" cy="24" r="20" fill="none" stroke-width="4"/><circle class="ringFg c-accent" cx="24" cy="24" r="20" fill="none" stroke-width="4" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C}" transform="rotate(-90 24 24)"/><text class="ringLabel c-accent" x="24" y="24" text-anchor="middle" dominant-baseline="central" font-size="11" font-weight="600">0%</text></svg>`;
+	}
+
+	// ===== Tema =====
+	function resolvedTheme() { return themeMode === "system" ? (themeMq.matches ? "light" : "dark") : themeMode; }
+	function applyTheme() { document.documentElement.dataset.theme = resolvedTheme(); markThemeActive(); }
+	function markThemeActive() { document.querySelectorAll("#themeSeg button").forEach(b => b.classList.toggle("active", b.dataset.theme === themeMode)); }
+	function onSystemThemeChange() { if (themeMode === "system") applyTheme(); }
+	if (themeMq.addEventListener) themeMq.addEventListener("change", onSystemThemeChange); else if (themeMq.addListener) themeMq.addListener(onSystemThemeChange);
+
+	// ===== Settings dari state (meta) =====
+	function applySettings(m) {
+		if (!m) return;
+		let cardsChanged = false, docsChanged = false;
+		if ((m.cardView === "grid" || m.cardView === "list") && m.cardView !== homeViewMode) { homeViewMode = m.cardView; cardsChanged = true; }
+		if ((m.cardSort === "none" || m.cardSort === "asc" || m.cardSort === "desc") && m.cardSort !== homeSortMode) { homeSortMode = m.cardSort; cardsChanged = true; }
+		if ((m.docsSort === "none" || m.docsSort === "asc" || m.docsSort === "desc") && m.docsSort !== sortMode) { sortMode = m.docsSort; docsChanged = true; }
+		if ((m.theme === "system" || m.theme === "light" || m.theme === "dark") && m.theme !== themeMode) { themeMode = m.theme; applyTheme(); }
+		markSortActive(); markViewActive(); markThemeActive();
+		if (cardsChanged && navTop().view === "home") renderCards();
+		if (docsChanged && navTop().view === "list") renderGroups();
 	}
 
 	// ===== Navigation =====
@@ -305,13 +382,13 @@
 	function openActiveJob() { const a = jobs.find(j => j.state === "downloading") || jobs[0]; if (a) openGroup(a.groupId); }
 
 	// ===== C# entry points =====
-	function initHome(c, g, j, m) { cards = c || []; groups = g || []; jobs = j || []; meta = m || null; nav = [{ view: "home" }]; cardsSig = ""; groupJobsSig = ""; homeBusy(false); closePopup(); render(); renderMeta(); }
+	function initHome(c, g, j, m) { cards = c || []; groups = g || []; jobs = j || []; meta = m || null; nav = [{ view: "home" }]; cardsSig = ""; groupJobsSig = ""; homeBusy(false); closePopup(); applySettings(meta); render(); renderMeta(); }
 	function updateCards(c) { cards = c || []; if (navTop().view === "home") renderCards(); if (navTop().view === "versions") renderVersions(); }
 	function updateCatalog(g) { groups = g || []; const v = navTop().view; if (v === "list") renderGroups(); else if (v === "versions") renderVersions(); else if (v === "group") renderGroupView(); }
 	function updateJobs(list) { jobs = list || []; const v = navTop().view; if (v === "home") renderCards(); else if (v === "group") renderGroupView(); else if (v === "versions") renderVersions(); else if (v === "list") renderGroups(); renderPill(); }
-	function updateMeta(m, ready) { meta = m || null; updateReady = !!ready; renderMeta(); }
+	function updateMeta(m, ready) { meta = m || null; updateReady = !!ready; applySettings(meta); renderMeta(); }
 
-	// ===== Homepage cards (search + sort; Add Docs selalu di depan) =====
+	// ===== Homepage cards =====
 	function cardMatches(c, term) {
 		if (!term) return true;
 		return (c.name || "").toLowerCase().includes(term)
@@ -324,15 +401,16 @@
 		return mode === "desc" ? a.reverse() : a;
 	}
 	function renderCards() {
+		const wrap = document.getElementById("cards");
+		wrap.classList.toggle("listMode", homeViewMode === "list");
 		const term = homeSearchTerm.trim().toLowerCase();
 		const visible = cards.filter(c => c.kind === "add" || cardMatches(c, term));
 		const extraJobs = jobs.filter(j => !cards.some(c => c.catalogId === j.id) && cardMatches(j, term));
 		const sig = visible.map(c => [c.id, c.kind, c.missing, c.update, c.name, c.version, c.icon ? 1 : 0].join(":")).join("|")
 			+ "#" + extraJobs.map(j => j.id + ":" + j.version).join("|")
-			+ "#" + term + "#" + homeSortMode;
+			+ "#" + term + "#" + homeSortMode + "#" + homeViewMode;
 		if (sig !== cardsSig) {
 			cardsSig = sig;
-			const wrap = document.getElementById("cards");
 			wrap.innerHTML = "";
 			const addCard = visible.find(c => c.kind === "add") || null;
 			const docCards = visible.filter(c => c.kind !== "add");
@@ -348,18 +426,16 @@
 		}
 		updateJobCards();
 	}
-	function buildCard(card, job, entry) {
+	function buildCard(card, job, entry) { return homeViewMode === "list" ? buildRow(card, job, entry) : buildGridCard(card, job, entry); }
+	function buildGridCard(card, job, entry) {
 		const el = document.createElement("div");
 		if (!card) {
-			// job-only card (download yang belum terdaftar sebagai koleksi)
 			const j = entry.job;
-			el.className = "card kind-download";
-			el.dataset.jobId = j.id;
+			el.className = "card kind-download"; el.dataset.jobId = j.id;
 			const icon = document.createElement("div"); icon.className = "cardIcon"; icon.innerHTML = radialSvg();
 			const name = document.createElement("div"); name.className = "cardName"; name.textContent = j.name; name.title = j.name;
 			const sub = document.createElement("div"); sub.className = "cardSub";
-			const del = document.createElement("button"); del.className = "cardDelete"; del.title = "Delete download + files"; del.textContent = "✕";
-			del.onclick = e => { e.stopPropagation(); askDeleteJob(j); };
+			const del = document.createElement("button"); del.className = "cardDelete"; del.title = "Delete download + files"; del.textContent = "✕"; del.onclick = e => { e.stopPropagation(); askDeleteJob(j); };
 			const v = document.createElement("div"); v.className = "cardVersion"; v.textContent = "v" + j.version;
 			el.appendChild(icon); el.appendChild(name); el.appendChild(sub); el.appendChild(v); el.appendChild(del);
 			el.onclick = () => { if (!busy) openGroup(j.groupId); };
@@ -377,11 +453,7 @@
 			+ (card.missing ? " · Missing" : "");
 		el.appendChild(icon); el.appendChild(name); el.appendChild(sub);
 		if (card.version) { const v = document.createElement("div"); v.className = "cardVersion"; v.textContent = "v" + card.version; el.appendChild(v); }
-		if (job) {
-			el.title = "Update in progress — click for details";
-			el.onclick = () => { if (!busy) openGroup(job.groupId); };
-			return el;
-		}
+		if (job) { el.title = "Update in progress — click for details"; el.onclick = () => { if (!busy) openGroup(job.groupId); }; return el; }
 		if (card.update) { const up = document.createElement("button"); up.className = "cardUpdate"; up.textContent = "⟳ Update"; up.onclick = e => { e.stopPropagation(); send({ type: "updateDoc", id: card.id }); }; el.appendChild(up); }
 		if (!card.internal && card.kind !== "add") { const del = document.createElement("button"); del.className = "cardDelete"; del.title = "Delete"; del.textContent = "✕"; del.onclick = e => { e.stopPropagation(); askDelete(card); }; el.appendChild(del); }
 		el.onclick = () => {
@@ -392,23 +464,61 @@
 		};
 		return el;
 	}
+	function buildRow(card, job, entry) {
+		const row = document.createElement("div");
+		const name = card ? card.name : entry.job.name;
+		const version = card ? card.version : entry.job.version;
+		const kind = card ? card.kind : "download";
+		row.className = "cardRow kind-" + kind + (card && card.missing ? " missing" : "") + (job ? " updating" : "");
+		if (job) row.dataset.jobId = job.id;
+		const icon = document.createElement("div"); icon.className = "cardIcon";
+		icon.innerHTML = job ? radialSvg() : (card ? iconImg(card.icon, ICONS[card.kind] || ICONS.folder) : ICONS.download);
+		const info = document.createElement("div"); info.className = "rowInfo";
+		const nameLine = document.createElement("div"); nameLine.className = "rowName";
+		const nm = document.createElement("span"); nm.className = "cardName"; nm.textContent = name; nm.title = name;
+		nameLine.appendChild(nm);
+		if (version) { const v = document.createElement("span"); v.className = "rowVersion"; v.textContent = "v" + version; nameLine.appendChild(v); }
+		const sub = document.createElement("div"); sub.className = "cardSub";
+		sub.textContent = job ? "Updating…" : card ? (card.kind === "add" ? "Local or Download"
+			: (card.kind === "archive" ? "Archive" : "Folder")
+			+ (card.source === "local" ? " · Local" : card.source === "download" ? " · Download" : "")
+			+ (card.missing ? " · Missing" : "")) : "";
+		info.appendChild(nameLine); info.appendChild(sub);
+		row.appendChild(icon); row.appendChild(info);
+		if (job) {
+			if (!card) { const del = document.createElement("button"); del.className = "cardDelete"; del.title = "Delete download + files"; del.textContent = "✕"; del.onclick = e => { e.stopPropagation(); askDeleteJob(job); }; row.appendChild(del); }
+			row.title = "Download in progress — click for details";
+			row.onclick = () => { if (!busy) openGroup(job.groupId); };
+			return row;
+		}
+		if (card.update) { const up = document.createElement("button"); up.className = "cardUpdate"; up.textContent = "⟳ Update"; up.onclick = e => { e.stopPropagation(); send({ type: "updateDoc", id: card.id }); }; row.appendChild(up); }
+		if (!card.internal && card.kind !== "add") { const del = document.createElement("button"); del.className = "cardDelete"; del.title = "Delete"; del.textContent = "✕"; del.onclick = e => { e.stopPropagation(); askDelete(card); }; row.appendChild(del); }
+		row.onclick = () => {
+			if (busy) return;
+			if (card.kind === "add") { showPanel("panelAdd"); return; }
+			if (card.missing) { homeToast("\"" + card.name + "\" is missing on disk. Delete it or restore the folder.", true); return; }
+			send({ type: "openDoc", id: card.id });
+		};
+		return row;
+	}
 	function updateJobCards() {
 		const C = 2 * Math.PI * 20;
-		document.querySelectorAll(".card[data-job-id]").forEach(el => {
+		document.querySelectorAll("#cards [data-job-id]").forEach(el => {
 			const j = jobs.find(x => x.id === el.dataset.jobId); if (!j) return;
 			const pct = jobPercent(j);
 			const maint = !!(j.progress && j.progress.status === "maintenance");
-			const color = maint ? "#f0c36d" : j.state === "downloading" ? "#4cafef" : j.state === "paused" ? "#f0c36d" : "#9a9aa5";
+			const cls = maint ? "c-warn" : j.state === "downloading" ? "c-accent" : j.state === "paused" ? "c-warn" : "c-dim";
 			const ring = el.querySelector(".ringFg"); if (!ring) return;
-			ring.style.strokeDashoffset = (C * (1 - Math.min(100, pct) / 100)).toFixed(2); ring.setAttribute("stroke", color);
-			const label = el.querySelector(".ringLabel"); label.textContent = j.state === "queued" ? "#" + j.queuePos : Math.round(pct) + "%"; label.setAttribute("fill", color);
+			ring.style.strokeDashoffset = (C * (1 - Math.min(100, pct) / 100)).toFixed(2);
+			ring.setAttribute("class", "ringFg " + cls);
+			const label = el.querySelector(".ringLabel"); label.textContent = j.state === "queued" ? "#" + j.queuePos : Math.round(pct) + "%"; label.setAttribute("class", "ringLabel " + cls);
 			const verb = maint ? "Maintenance" : el.classList.contains("updating") ? "Updating" : "Downloading";
 			const sub = el.querySelector(".cardSub");
 			if (sub) sub.textContent = j.state === "downloading" ? verb + " · " + pct.toFixed(0) + "%" : j.state === "queued" ? "Queued #" + j.queuePos : "Paused · " + pct.toFixed(0) + "%";
 		});
 	}
 
-	// ===== Download Docs list (nesting + collapse + search + sort) =====
+	// ===== Download Docs list =====
 	function sortGroups(arr) {
 		const a = arr.slice();
 		if (sortMode === "asc") a.sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true, sensitivity: "base" }));
@@ -416,17 +526,10 @@
 		return a;
 	}
 	function groupMatches(g, term) { return g.name.toLowerCase().includes(term); }
-	function subtreeMatches(g, term) {
-		if (groupMatches(g, term)) return true;
-		return g.children.some(c => subtreeMatches(c, term));
-	}
-	function toggleGroup(id) {
-		if (expandedGroups.has(id)) expandedGroups.delete(id); else expandedGroups.add(id);
-		renderGroups();
-	}
+	function subtreeMatches(g, term) { if (groupMatches(g, term)) return true; return g.children.some(c => subtreeMatches(c, term)); }
+	function toggleGroup(id) { if (expandedGroups.has(id)) expandedGroups.delete(id); else expandedGroups.add(id); renderGroups(); }
 	function renderGroups() {
-		const wrap = document.getElementById("groupList");
-		wrap.innerHTML = "";
+		const wrap = document.getElementById("groupList"); wrap.innerHTML = "";
 		if (!groups.length) { wrap.innerHTML = '<p class="muted">No downloads configured.</p>'; return; }
 		const term = searchTerm.trim().toLowerCase();
 		for (const g of sortGroups(groups)) renderGroupRow(g, wrap, 0, term);
@@ -437,22 +540,13 @@
 		if (searching && !subtreeMatches(g, term)) return;
 		const hasChildren = g.children.length > 0;
 		const isExpanded = searching ? true : expandedGroups.has(g.id);
-
-		const row = document.createElement("div");
-		row.className = "gRow";
-		row.style.marginLeft = (depth * 26) + "px";
-
+		const row = document.createElement("div"); row.className = "gRow"; row.style.marginLeft = (depth * 26) + "px";
 		if (hasChildren) {
-			const chev = document.createElement("button");
-			chev.className = "chev" + (isExpanded ? " open" : "");
-			chev.title = isExpanded ? "Collapse" : "Expand";
+			const chev = document.createElement("button"); chev.className = "chev" + (isExpanded ? " open" : ""); chev.title = isExpanded ? "Collapse" : "Expand";
 			chev.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
 			chev.onclick = e => { e.stopPropagation(); toggleGroup(g.id); };
 			row.appendChild(chev);
-		} else {
-			const sp = document.createElement("div"); sp.className = "chevSpacer"; row.appendChild(sp);
-		}
-
+		} else { const sp = document.createElement("div"); sp.className = "chevSpacer"; row.appendChild(sp); }
 		const ic = document.createElement("div"); ic.className = "gIcon"; ic.innerHTML = iconImg(g.icon, ICONS.download);
 		const info = document.createElement("div"); info.className = "gInfo";
 		const nm = document.createElement("div"); nm.className = "gName"; nm.textContent = g.name;
@@ -463,29 +557,22 @@
 			+ (active ? " · Downloading…" : "") + (g.children.length ? " · " + g.children.length + " sub-collection" + (g.children.length > 1 ? "s" : "") : "");
 		info.appendChild(nm); info.appendChild(mt);
 		info.onclick = () => openGroup(g.id);
-
 		const btn = document.createElement("button"); btn.className = "btn icon accent"; btn.innerHTML = ICON_BTN.download; btn.title = "Download";
 		btn.onclick = e => { e.stopPropagation(); openVersions(g.id); };
-
 		row.appendChild(ic); row.appendChild(info); row.appendChild(btn);
 		wrap.appendChild(row);
-
-		if (hasChildren && isExpanded) {
-			for (const c of sortGroups(g.children)) renderGroupRow(c, wrap, depth + 1, term);
-		}
+		if (hasChildren && isExpanded) for (const c of sortGroups(g.children)) renderGroupRow(c, wrap, depth + 1, term);
 	}
 
 	// ===== Group process page =====
 	function renderGroupView() {
 		const g = groupById(currentGroupId);
 		const gj = groupJobs(currentGroupId);
-		const empty = document.getElementById("groupEmpty");
+		document.getElementById("groupEmpty").classList.toggle("hidden", gj.length > 0);
 		const wrap = document.getElementById("groupJobs");
-		empty.classList.toggle("hidden", gj.length > 0);
 		const sig = gj.map(j => j.id + ":" + j.state).join("|") + "#" + (g && g.icon ? 1 : 0);
 		if (sig !== groupJobsSig) {
-			groupJobsSig = sig;
-			wrap.innerHTML = "";
+			groupJobsSig = sig; wrap.innerHTML = "";
 			for (const j of gj) {
 				const card = document.createElement("div"); card.className = "gJob"; card.dataset.jobId = j.id;
 				const head = document.createElement("div"); head.className = "gJobHead";
@@ -514,9 +601,7 @@
 			const pct = total > 0 ? Math.min(100, done * 100 / total) : 0;
 			card.querySelector(".barFill").style.width = pct.toFixed(1) + "%";
 			let stats = pct.toFixed(1) + "%  ·  " + formatBytes(done) + " / " + formatBytes(total);
-			if (p && p.speed > 0 && j.state === "downloading" && p.status !== "maintenance") {
-				stats += "  ·  " + formatBytes(p.speed) + "/s  ·  ETA " + formatEta(Math.max(0, Math.round((total - done) / p.speed)));
-			}
+			if (p && p.speed > 0 && j.state === "downloading" && p.status !== "maintenance") stats += "  ·  " + formatBytes(p.speed) + "/s  ·  ETA " + formatEta(Math.max(0, Math.round((total - done) / p.speed)));
 			card.querySelector(".dlStats").textContent = stats;
 			const statusEl = card.querySelector(".dlStatus");
 			let status = j.message || (p ? p.message : "");
@@ -542,9 +627,8 @@
 				const fill = row.querySelector(".partFill"); fill.style.width = pp.toFixed(1) + "%"; fill.classList.toggle("done", part.state === "done");
 				row.querySelector(".partState").textContent = part.state === "done" ? "✓" : part.state === "error" ? "retry" : pp.toFixed(0) + "%";
 			}
-			const pause = card.querySelector(".gJobActions .danger"), resume = card.querySelector(".gJobActions .accent");
-			pause.classList.toggle("hidden", j.state !== "downloading");
-			resume.classList.toggle("hidden", j.state !== "paused");
+			card.querySelector(".gJobActions .danger").classList.toggle("hidden", j.state !== "downloading");
+			card.querySelector(".gJobActions .accent").classList.toggle("hidden", j.state !== "paused");
 		});
 	}
 
@@ -591,6 +675,7 @@
 		if (updateReady && meta && meta.updateVersion) { ib.textContent = "⟳ Restart & install"; ib.onclick = () => send({ type: "restartUpdate" }); }
 		else { ib.textContent = "Install update"; ib.onclick = () => send({ type: "installUpdate" }); }
 		document.getElementById("settingsStatus").textContent = !meta ? "" : downloading ? (meta.updateStatus || "Downloading...") : meta.checking ? "Checking for updates..." : meta.updateVersion ? (updateReady ? "Update ready: v" + meta.updateVersion + " — restart to install." : "Update available: v" + meta.updateVersion + (meta.updateBlocked ? " (auto-update diblokir)" : (meta.autoInstall ? " (auto install on)" : ""))) : "You are up to date.";
+		markThemeActive();
 	}
 
 	// ===== Pill / toast / dialogs =====
@@ -623,14 +708,19 @@
 	function formatBytes(n) { if (!n || n < 0) return "0 B"; if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB"; if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB"; if (n >= 1024) return (n / 1024).toFixed(1) + " KB"; return n + " B"; }
 	function formatEta(s) { if (s >= 3600) return Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m"; if (s >= 60) return Math.floor(s / 60) + "m " + (s % 60) + "s"; return s + "s"; }
 
-	// ===== Search + sort wiring (homepage cards & Download Docs list) =====
+	// ===== Toolbar wiring =====
+	function markViewActive() {
+		document.getElementById("viewGridBtn").classList.toggle("active", homeViewMode === "grid");
+		document.getElementById("viewListBtn").classList.toggle("active", homeViewMode === "list");
+	}
+	function setCardView(mode) { if (homeViewMode === mode) return; homeViewMode = mode; markViewActive(); renderCards(); send({ type: "setCardView", value: mode }); }
+	document.getElementById("viewGridBtn").addEventListener("click", () => setCardView("grid"));
+	document.getElementById("viewListBtn").addEventListener("click", () => setCardView("list"));
 	document.getElementById("homeSearchInput").addEventListener("input", e => { homeSearchTerm = e.target.value; renderCards(); });
 	document.getElementById("searchInput").addEventListener("input", e => { searchTerm = e.target.value; renderGroups(); });
 
-	const homeSortBtn = document.getElementById("homeSortBtn");
-	const homeSortMenu = document.getElementById("homeSortMenu");
-	const sortBtn = document.getElementById("sortBtn");
-	const sortMenu = document.getElementById("sortMenu");
+	const homeSortBtn = document.getElementById("homeSortBtn"), homeSortMenu = document.getElementById("homeSortMenu");
+	const sortBtn = document.getElementById("sortBtn"), sortMenu = document.getElementById("sortMenu");
 	function markSortActive() {
 		homeSortBtn.classList.toggle("active", homeSortMode !== "none");
 		homeSortMenu.querySelectorAll(".sortOpt").forEach(o => o.classList.toggle("active", o.dataset.mode === homeSortMode));
@@ -639,14 +729,17 @@
 	}
 	homeSortBtn.addEventListener("click", e => { e.stopPropagation(); sortMenu.classList.add("hidden"); homeSortMenu.classList.toggle("hidden"); markSortActive(); });
 	homeSortMenu.querySelectorAll(".sortOpt").forEach(opt => opt.addEventListener("click", e => {
-		e.stopPropagation(); homeSortMode = opt.dataset.mode; homeSortMenu.classList.add("hidden"); markSortActive(); renderCards();
+		e.stopPropagation(); homeSortMode = opt.dataset.mode; homeSortMenu.classList.add("hidden"); markSortActive(); renderCards(); send({ type: "setCardSort", value: homeSortMode });
 	}));
 	sortBtn.addEventListener("click", e => { e.stopPropagation(); homeSortMenu.classList.add("hidden"); sortMenu.classList.toggle("hidden"); markSortActive(); });
 	sortMenu.querySelectorAll(".sortOpt").forEach(opt => opt.addEventListener("click", e => {
-		e.stopPropagation(); sortMode = opt.dataset.mode; sortMenu.classList.add("hidden"); markSortActive(); renderGroups();
+		e.stopPropagation(); sortMode = opt.dataset.mode; sortMenu.classList.add("hidden"); markSortActive(); renderGroups(); send({ type: "setDocsSort", value: sortMode });
 	}));
 	document.addEventListener("click", () => { homeSortMenu.classList.add("hidden"); sortMenu.classList.add("hidden"); });
-	markSortActive();
+
+	document.querySelectorAll("#themeSeg button").forEach(b => b.addEventListener("click", () => {
+		themeMode = b.dataset.theme; applyTheme(); send({ type: "setTheme", value: themeMode });
+	}));
 
 	document.getElementById("deleteDisk").addEventListener("change", e => document.getElementById("diskWarn").classList.toggle("hidden", !e.target.checked));
 	document.getElementById("autoInstall").addEventListener("change", e => send({ type: "setAutoInstall", value: e.target.checked }));
@@ -661,6 +754,8 @@
 		if (document.activeElement === ls) { ls.value = ""; searchTerm = ""; renderGroups(); ls.blur(); return; }
 		goBack();
 	});
+
+	applyTheme(); markViewActive(); markSortActive();
 </script>
 </body>
 </html>
