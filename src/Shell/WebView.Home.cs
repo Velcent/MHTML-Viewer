@@ -32,7 +32,7 @@ internal sealed partial class WebView {
 	string? activeDownloadId;
 
 	public async Task ShowHomeAsync() {
-		if (homeRoot.Length == 0) return; // Android: gate izin belum selesai — homepage belum boleh load.
+		if (homeRoot.Length == 0) return;
 		collectionVersion++;
 		isOpeningCollection = false;
 		isHomeVisible = true;
@@ -47,6 +47,7 @@ internal sealed partial class WebView {
 #endif
 		ApplyWebViewLayout(0, 0);
 		await SetTitle(AppTitle, false);
+		await SetIcon(AppIconUri);
 		await HideTitleLoading();
 		viewerWeb!.NavigateToString(EmbeddedResourceLoader.LoadText(HomeRes));
 	}
@@ -471,6 +472,7 @@ internal sealed partial class WebView {
 			State.Current.LastCollection = doc.Id;
 			State.Current.LastFile = State.Current.LastFiles.TryGetValue(LastFileKey(), out string? lastFile) ? lastFile : null;
 			State.Save(State.Current);
+			await SetIcon(CollectionIconUri(doc));
 
 			if (doc.IsArchive) {
 				var opened = await Task.Run(() => {

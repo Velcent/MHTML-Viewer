@@ -78,7 +78,7 @@ internal sealed partial class WebView : IDisposable {
 		ResizeWebView();
 
 		titleWeb!.NavigateToString(EmbeddedResourceLoader.LoadText(TitleBarRes));
-		await SetIcon($"data:{GetMime(IconRes)};base64,{Convert.ToBase64String(EmbeddedResourceLoader.LoadBytes(IconRes))}");
+		await SetIcon(AppIconUri);
 
 #if ANDROID
 		// Grant storage + notification TEPAT sebelum homepage load (title bar sudah tampil).
@@ -264,9 +264,26 @@ internal sealed partial class WebView : IDisposable {
 		if (node.Children != null) foreach (var child in node.Children) FindNodeChain(child, file, current, ref best);
 		current.RemoveAt(current.Count - 1);
 	}
-	async Task SetIcon(string path) {
-		string url = new Uri(path).AbsoluteUri;
-		await titleWeb!.ExecuteScriptAsync($"setIcon('{url}')");
+	async Task SetIcon(string uri) {
+		// Data URI dikirim apa adanya; path file biasa tetap dinormalisasi.
+		string url = uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? uri : new Uri(uri).AbsoluteUri;
+		string json = JsonSerializer.Serialize(url, AppJsonContext.Default.String);
+		await titleWeb!.ExecuteScriptAsync($"setIcon({json});");
+	}
+
+	string? appIconUri;
+	string AppIconUri => appIconUri ??= "data:" + GetMime(IconRes) + ";base64,"
+		+ Convert.ToBase64String(EmbeddedResourceLoader.LoadBytes(IconRes));
+
+	string CollectionIconUri(DocEntry doc) {
+		if (!string.IsNullOrEmpty(doc.CatalogId)) {
+			var r = DownloadCatalog.ResolveTag(doc.CatalogId);
+			if (r != null) {
+				string? icon = DownloadCatalog.ReadGroupIconDataUri(r.Value.GroupId);
+				if (!string.IsNullOrEmpty(icon)) return icon;
+			}
+		}
+		return AppIconUri;
 	}
 	async Task ShowTitleLoading(int percent, string status) =>
 		await titleWeb!.ExecuteScriptAsync($"showLoading('Loading {percent}% - {status}')");
