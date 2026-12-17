@@ -17,5 +17,7 @@ using System.Text.Json.Serialization;
 [JsonSerializable(typeof(HomeMeta))]
 [JsonSerializable(typeof(DocsManifest))]
 [JsonSerializable(typeof(ReleaseManifest))]
+[JsonSerializable(typeof(CatalogGroup))]
+[JsonSerializable(typeof(List<CatalogGroup>))]
 internal sealed partial class AppJsonContext : JsonSerializerContext {
 }

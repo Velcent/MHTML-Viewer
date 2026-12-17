@@ -1,149 +1,154 @@
 <!DOCTYPE html>
-<!-- Homepage WebView: collection cards, download job cards (radial progress), Add Docs, downloads, updates, settings, delete confirm. -->
 <html>
-
 <head>
-	<meta charset="utf-8">
-	<style>
-		* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #5a5f6b transparent; }
-		body { margin: 0; min-height: 100vh; background: #17171a; color: #e8e8ec; font-family: Segoe UI; user-select: none; display: flex; flex-direction: column; }
-		.hidden { display: none !important; }
-		#page { width: 100%; max-width: 1040px; margin: 0 auto; padding: 42px 36px 80px; flex: 1; display: flex; flex-direction: column; }
-		#header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
-		#header h1 { margin: 0 0 4px; font-size: 24px; font-weight: 600; }
-		#header p { margin: 0 0 28px; color: #9a9aa5; font-size: 13px; }
-		#headerActions { display: flex; gap: 10px; flex: 0 0 auto; }
-		#cards { display: grid; grid-template-columns: repeat(auto-fit, 180px); justify-content: center; align-content: center; gap: 16px; flex: 1; }
-		.card { position: relative; background: #232329; border: 1px solid #303038; border-radius: 12px; padding: 26px 16px 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: pointer; min-height: 152px; transition: border-color .15s, transform .15s, background .15s; }
-		.card:hover { border-color: #4cafef; background: #26262e; transform: translateY(-2px); }
-		.card.add { border-style: dashed; }
-		.card.missing { opacity: .5; }
-		.cardIcon svg { width: 46px; height: 46px; }
-		.kind-archive .cardIcon { color: #4cafef; }
-		.kind-folder .cardIcon { color: #d8b45a; }
-		.kind-add .cardIcon { color: #9a9aa5; }
-		.kind-download .cardIcon svg { width: 54px; height: 54px; }
-		.kind-download .ringFg { transition: stroke-dashoffset .35s linear, stroke .2s ease; }
-		.card.updating { border-color: #2b6d99; }
-		.card.updating .cardIcon svg { width: 54px; height: 54px; }
-		.card.updating .ringFg { transition: stroke-dashoffset .35s linear, stroke .2s ease; }
-		.cardName { font-size: 14px; font-weight: 600; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-		.cardSub { font-size: 11px; color: #9a9aa5; }
-		.cardUpdate { padding: 4px 12px; font-size: 11px; border-radius: 999px; background: #173a52; border: 1px solid #2b6d99; color: #bfe3ff; cursor: pointer; }
-		.cardUpdate:hover { background: #1d4a68; }
-		.cardDelete { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border: none; border-radius: 50%; background: #3a3a44; color: #ccc; cursor: pointer; display: none; align-items: center; justify-content: center; font-size: 11px; }
-		.card:hover .cardDelete { display: flex; }
-		.cardDelete:hover { background: #e5484d; color: #fff; }
-		#overlay { position: fixed; inset: 0; background: rgba(10, 10, 12, .6); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; z-index: 100; }
-		#dialog { width: min(560px, 92vw); max-height: 86vh; overflow-y: auto; background: #232329; border: 1px solid #3a3a44; border-radius: 12px; padding: 22px 24px; }
-		#dialog h2 { margin: 0 0 16px; font-size: 17px; }
-		.choice { display: flex; gap: 14px; align-items: center; padding: 14px; border: 1px solid #303038; border-radius: 10px; cursor: pointer; margin-bottom: 10px; }
-		.choice:hover { border-color: #4cafef; background: #26262e; }
-		.choice svg { width: 34px; height: 34px; color: #4cafef; flex: 0 0 34px; }
-		.choice b { display: block; font-size: 14px; }
-		.choice span { font-size: 12px; color: #9a9aa5; }
-		.footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
-		.btn { padding: 8px 16px; border: 1px solid #3a3a44; border-radius: 8px; background: #2a2a30; color: #ddd; font-size: 13px; cursor: pointer; }
-		.btn:hover { background: #343a45; }
-		.btn:disabled { opacity: .5; cursor: default; }
-		.btn.accent { background: #173a52; border-color: #2b6d99; color: #bfe3ff; }
-		.btn.accent:hover:not(:disabled) { background: #1d4a68; }
-		.btn.danger { background: #5a2027; border-color: #8a3038; color: #ffd9de; }
-		.btn.danger:hover { background: #7a2830; }
-		.btn.icon { width: 40px; height: 32px; padding: 0; display: flex; align-items: center; justify-content: center; }
-		.btn.icon svg { width: 16px; height: 16px; }
-		.dlRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 4px; border-bottom: 1px solid #2c2c34; }
-		.dlRowName { font-size: 14px; font-weight: 600; }
-		.dlRowMeta { font-size: 12px; color: #9a9aa5; margin-top: 2px; }
-		#dlName { font-size: 14px; font-weight: 600; margin-bottom: 10px; }
-		.bar { height: 10px; border-radius: 999px; background: #2a2a30; overflow: hidden; }
-		#dlBar { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, #2b8fd6, #4cafef); transition: width .25s ease; }
-		#dlStats { font-size: 12px; color: #cfcfd6; margin-top: 8px; }
-		#dlStatus { font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
-		.muted { color: #9a9aa5; }
-		.small { font-size: 11px; }
-		.warn { color: #f0c36d; }
-		#dlParts { margin-top: 12px; }
-		.partRow { display: grid; grid-template-columns: 96px 1fr 48px; gap: 10px; align-items: center; margin: 6px 0; font-size: 12px; }
-		.partBar { height: 6px; border-radius: 999px; background: #2a2a30; overflow: hidden; }
-		.partFill { height: 100%; width: 0; background: #4cafef; transition: width .25s ease; }
-		.partFill.done { background: #46c07a; }
-		.partState { text-align: right; color: #9a9aa5; }
-		#diskLabel, #autoInstallLabel { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 14px; cursor: pointer; }
-		#diskWarn { font-size: 12px; color: #f0c36d; margin: 8px 0 0; }
-		#deleteText { font-size: 13px; overflow-wrap: anywhere; }
-		#busyOverlay { position: fixed; inset: 0; background: rgba(15, 15, 18, .7); display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; z-index: 90; backdrop-filter: blur(2px); }
-		#busyText { font-size: 13px; color: #cfcfd6; }
-		.spinner { width: 36px; height: 36px; border: 3px solid #444; border-top-color: #4cafef; border-radius: 50%; animation: spin .7s linear infinite; }
-		@keyframes spin { to { transform: rotate(360deg); } }
-		#pill { position: fixed; right: 16px; bottom: 16px; background: #232329; border: 1px solid #2b6d99; color: #bfe3ff; border-radius: 999px; padding: 8px 16px; font-size: 12px; cursor: pointer; z-index: 80; }
-		#pill:hover { background: #26303c; }
-		#toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: 72vw; padding: 10px 16px; border-radius: 8px; font-size: 13px; z-index: 120; overflow-wrap: anywhere; }
-		#toast.ok { background: #1d3a2a; color: #b8f0cc; }
-		#toast.error { background: #5a2027; color: #ffd9de; }
-		#settingsBtn svg { width: 16px; height: 16px; }
-		::-webkit-scrollbar { width: 10px; }
-		::-webkit-scrollbar-thumb { background: #505564; border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
-	</style>
+<meta charset="utf-8">
+<style>
+	* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #5a5f6b transparent; }
+	body { margin: 0; min-height: 100vh; background: #17171a; color: #e8e8ec; font-family: Segoe UI; user-select: none; display: flex; flex-direction: column; }
+	.hidden { display: none !important; }
+	#page { width: 100%; max-width: 1040px; margin: 0 auto; padding: 42px 36px 80px; flex: 1; display: flex; flex-direction: column; }
+	#header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+	#headerLeft { display: flex; align-items: flex-start; gap: 12px; }
+	#header h1 { margin: 0 0 4px; font-size: 24px; font-weight: 600; }
+	#header p { margin: 0 0 28px; color: #9a9aa5; font-size: 13px; }
+	#headerActions { display: flex; gap: 10px; flex: 0 0 auto; }
+	#backBtn { margin-top: 2px; }
+	.view { flex: 1; display: flex; flex-direction: column; }
+	#cards { display: grid; grid-template-columns: repeat(auto-fit, 180px); justify-content: center; align-content: center; gap: 16px; flex: 1; }
+	.card { position: relative; background: #232329; border: 1px solid #303038; border-radius: 12px; padding: 26px 16px 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: pointer; min-height: 152px; transition: border-color .15s, transform .15s, background .15s; }
+	.card:hover { border-color: #4cafef; background: #26262e; transform: translateY(-2px); }
+	.card.add { border-style: dashed; }
+	.card.missing { opacity: .5; }
+	.cardIcon svg { width: 46px; height: 46px; }
+	.cardIcon img { width: 50px; height: 50px; object-fit: contain; }
+	.kind-archive .cardIcon { color: #4cafef; }
+	.kind-folder .cardIcon { color: #d8b45a; }
+	.kind-add .cardIcon { color: #9a9aa5; }
+	.kind-download .cardIcon svg { width: 54px; height: 54px; }
+	.card.updating { border-color: #2b6d99; }
+	.card.updating .cardIcon svg { width: 54px; height: 54px; }
+	.ringFg { transition: stroke-dashoffset .35s linear, stroke .2s ease; }
+	.cardName { font-size: 14px; font-weight: 600; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+	.cardSub { font-size: 11px; color: #9a9aa5; }
+	.cardUpdate { padding: 4px 12px; font-size: 11px; border-radius: 999px; background: #173a52; border: 1px solid #2b6d99; color: #bfe3ff; cursor: pointer; }
+	.cardUpdate:hover { background: #1d4a68; }
+	/* badge versi kiri-atas, gaya seperti tombol hapus */
+	.cardVersion { position: absolute; top: 8px; left: 8px; height: 24px; padding: 0 9px; border-radius: 999px; background: #3a3a44; color: #cfcfd6; font-size: 11px; font-weight: 600; display: flex; align-items: center; }
+	/* tombol hapus SELALU tampil */
+	.cardDelete { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border: none; border-radius: 50%; background: #3a3a44; color: #ccc; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 11px; }
+	.cardDelete:hover { background: #e5484d; color: #fff; }
+	/* list grup nesting */
+	#groupList, #versionList { display: flex; flex-direction: column; }
+	.gRow { display: flex; align-items: center; gap: 14px; padding: 12px 6px; border-bottom: 1px solid #2c2c34; }
+	.gRow.child { margin-left: 34px; }
+	.gIcon { width: 40px; height: 40px; flex: 0 0 40px; display: flex; align-items: center; justify-content: center; color: #4cafef; }
+	.gIcon img { width: 38px; height: 38px; object-fit: contain; }
+	.gIcon svg { width: 34px; height: 34px; }
+	.gInfo { flex: 1; cursor: pointer; min-width: 0; }
+	.gName { font-size: 15px; font-weight: 600; }
+	.gMeta { font-size: 12px; color: #9a9aa5; margin-top: 2px; }
+	.gInfo:hover .gName { color: #4cafef; }
+	.verRow { display: flex; align-items: center; gap: 14px; padding: 12px 6px; border-bottom: 1px solid #2c2c34; }
+	.verBadge { min-width: 64px; height: 28px; padding: 0 12px; border-radius: 999px; background: #3a3a44; color: #cfcfd6; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+	.verInfo { flex: 1; }
+	.verMeta { font-size: 12px; color: #9a9aa5; margin-top: 2px; }
+	/* job cards di halaman proses */
+	#groupJobs { display: flex; flex-direction: column; gap: 16px; }
+	.gJob { background: #232329; border: 1px solid #303038; border-radius: 12px; padding: 18px; }
+	.gJobHead { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+	.gJobHead .gIcon { width: 34px; height: 34px; flex: 0 0 34px; }
+	.gJobTitle { flex: 1; font-size: 15px; font-weight: 600; }
+	.gJobTitle small { display: block; font-size: 12px; color: #9a9aa5; font-weight: 400; }
+	.bar { height: 10px; border-radius: 999px; background: #2a2a30; overflow: hidden; }
+	.barFill { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, #2b8fd6, #4cafef); transition: width .25s ease; }
+	.dlStats { font-size: 12px; color: #cfcfd6; margin-top: 8px; }
+	.dlStatus { font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+	.dlParts { margin-top: 12px; }
+	.partRow { display: grid; grid-template-columns: 96px 1fr 48px; gap: 10px; align-items: center; margin: 6px 0; font-size: 12px; }
+	.partBar { height: 6px; border-radius: 999px; background: #2a2a30; overflow: hidden; }
+	.partFill { height: 100%; width: 0; background: #4cafef; transition: width .25s ease; }
+	.partFill.done { background: #46c07a; }
+	.partState { text-align: right; color: #9a9aa5; }
+	.gJobActions { display: flex; gap: 10px; margin-top: 14px; }
+	#groupEmpty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: #9a9aa5; }
+	.viewFooter { display: flex; justify-content: center; gap: 10px; margin-top: 22px; }
+	.muted { color: #9a9aa5; } .small { font-size: 11px; } .warn { color: #f0c36d; }
+	#overlay { position: fixed; inset: 0; background: rgba(10,10,12,.6); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; z-index: 100; }
+	#dialog { width: min(560px, 92vw); max-height: 86vh; overflow-y: auto; background: #232329; border: 1px solid #3a3a44; border-radius: 12px; padding: 22px 24px; }
+	#dialog h2 { margin: 0 0 16px; font-size: 17px; }
+	.choice { display: flex; gap: 14px; align-items: center; padding: 14px; border: 1px solid #303038; border-radius: 10px; cursor: pointer; margin-bottom: 10px; }
+	.choice:hover { border-color: #4cafef; background: #26262e; }
+	.choice svg { width: 34px; height: 34px; color: #4cafef; flex: 0 0 34px; }
+	.choice b { display: block; font-size: 14px; } .choice span { font-size: 12px; color: #9a9aa5; }
+	.footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+	.btn { padding: 8px 16px; border: 1px solid #3a3a44; border-radius: 8px; background: #2a2a30; color: #ddd; font-size: 13px; cursor: pointer; }
+	.btn:hover { background: #343a45; }
+	.btn:disabled { opacity: .5; cursor: default; }
+	.btn.accent { background: #173a52; border-color: #2b6d99; color: #bfe3ff; }
+	.btn.accent:hover:not(:disabled) { background: #1d4a68; }
+	.btn.danger { background: #5a2027; border-color: #8a3038; color: #ffd9de; }
+	.btn.danger:hover { background: #7a2830; }
+	.btn.icon { width: 40px; height: 32px; padding: 0; display: flex; align-items: center; justify-content: center; }
+	.btn.icon svg { width: 16px; height: 16px; }
+	.btn.big { padding: 12px 28px; font-size: 15px; }
+	#diskLabel, #autoInstallLabel { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 14px; cursor: pointer; }
+	#diskWarn { font-size: 12px; color: #f0c36d; margin: 8px 0 0; }
+	#deleteText { font-size: 13px; overflow-wrap: anywhere; }
+	#busyOverlay { position: fixed; inset: 0; background: rgba(15,15,18,.7); display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; z-index: 90; backdrop-filter: blur(2px); }
+	.spinner { width: 36px; height: 36px; border: 3px solid #444; border-top-color: #4cafef; border-radius: 50%; animation: spin .7s linear infinite; }
+	@keyframes spin { to { transform: rotate(360deg); } }
+	#pill { position: fixed; right: 16px; bottom: 16px; background: #232329; border: 1px solid #2b6d99; color: #bfe3ff; border-radius: 999px; padding: 8px 16px; font-size: 12px; cursor: pointer; z-index: 80; }
+	#pill:hover { background: #26303c; }
+	#toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: 72vw; padding: 10px 16px; border-radius: 8px; font-size: 13px; z-index: 120; overflow-wrap: anywhere; }
+	#toast.ok { background: #1d3a2a; color: #b8f0cc; } #toast.error { background: #5a2027; color: #ffd9de; }
+	#settingsBtn svg { width: 16px; height: 16px; }
+	::-webkit-scrollbar { width: 10px; }
+	::-webkit-scrollbar-thumb { background: #505564; border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+</style>
 </head>
-
 <body>
 	<div id="page">
 		<div id="header">
-			<div>
-				<h1>MHTML Viewer</h1>
-				<p>Pick a documentation collection, or add your own.</p>
+			<div id="headerLeft">
+				<button class="btn icon hidden" id="backBtn" title="Back" onclick="goBack()">&#8592;</button>
+				<div>
+					<h1 id="pageTitle">MHTML Viewer</h1>
+					<p id="pageSub">Pick a documentation collection, or add your own.</p>
+				</div>
 			</div>
 			<div id="headerActions">
-				<button class="btn accent hidden" id="appUpdateBtn" onclick="send({type:'installUpdate'})"></button>
+				<button class="btn accent hidden" id="appUpdateBtn"></button>
 				<button class="btn danger hidden" id="appUpdateCancelBtn" onclick="send({type:'cancelUpdate'})">Cancel</button>
-			<button class="btn icon" id="settingsBtn" title="Settings" onclick="showPanel('panelSettings')">
-				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-			</button>
+				<button class="btn icon" id="settingsBtn" title="Settings" onclick="showPanel('panelSettings')">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+				</button>
 			</div>
 		</div>
-		<div id="cards"></div>
+
+		<div id="viewHome" class="view"><div id="cards"></div></div>
+		<div id="viewList" class="view hidden"><div id="groupList"></div></div>
+		<div id="viewGroup" class="view hidden">
+			<div id="groupJobs"></div>
+			<div id="groupEmpty" class="hidden">
+				<div>No download started yet.</div>
+			</div>
+			<div class="viewFooter">
+				<button class="btn accent big" id="groupDownloadBtn" onclick="openVersions(currentGroupId)">Download</button>
+			</div>
+		</div>
+		<div id="viewVersions" class="view hidden"><div id="versionList"></div></div>
 	</div>
 
-	<div id="busyOverlay" class="hidden">
-		<div class="spinner"></div>
-		<div id="busyText">Opening collection...</div>
-	</div>
+	<div id="busyOverlay" class="hidden"><div class="spinner"></div><div id="busyText">Opening collection...</div></div>
 
 	<div id="overlay" class="hidden">
 		<div id="dialog">
 			<div class="panel hidden" id="panelAdd">
 				<h2>Add Docs</h2>
-				<div class="choice" onclick="chooseLocal()">
-					<span id="choiceLocalIcon"></span>
-					<div><b>Local</b><span>Pick a folder with a data archive, or mhtml + assets folders.</span></div>
-				</div>
-				<div class="choice" onclick="chooseDownload()">
-					<span id="choiceDownloadIcon"></span>
-					<div><b>Download</b><span>Download a docs collection from the built-in list.</span></div>
-				</div>
+				<div class="choice" onclick="chooseLocal()"><span id="choiceLocalIcon"></span><div><b>Local</b><span>Pick a folder with a data archive or mhtml folders.</span></div></div>
+				<div class="choice" onclick="chooseDownload()"><span id="choiceDownloadIcon"></span><div><b>Download</b><span>Download documentations.</span></div></div>
 				<div class="footer"><button class="btn" onclick="closePopup()">Cancel</button></div>
 			</div>
-
-			<div class="panel hidden" id="panelDownload">
-				<h2>Download Docs</h2>
-				<div id="downloadList"></div>
-				<div id="downloadProgress" class="hidden">
-					<div id="dlName"></div>
-					<div class="bar"><div id="dlBar"></div></div>
-					<div id="dlStats"></div>
-					<div id="dlStatus" class="muted"></div>
-					<div id="dlParts"></div>
-				</div>
-				<div class="footer">
-					<button class="btn hidden" id="dlBack" onclick="showDownloadList()">&#8592; List</button>
-					<button class="btn" id="dlRefresh" onclick="send({type:'refreshCatalog'})">Refresh</button>
-					<button class="btn accent hidden" id="dlResume" onclick="resumeSelected()">Resume Download</button>
-					<button class="btn danger hidden" id="dlPause" onclick="pauseSelected()">Pause</button>
-					<button class="btn" id="dlClose" onclick="closePopup()">Close</button>
-				</div>
-			</div>
-
 			<div class="panel hidden" id="panelSettings">
 				<h2>Settings</h2>
 				<p id="verText" class="muted"></p>
@@ -158,16 +163,12 @@
 					<button class="btn" onclick="closePopup()">Close</button>
 				</div>
 			</div>
-
 			<div class="panel hidden" id="panelDelete">
 				<h2>Delete collection</h2>
 				<p id="deleteText"></p>
 				<label id="diskLabel"><input type="checkbox" id="deleteDisk"> Also delete from disk</label>
 				<p id="diskWarn" class="hidden">The folder and all of its files will be permanently deleted.</p>
-				<div class="footer">
-					<button class="btn" onclick="closePopup()">No</button>
-					<button class="btn danger" onclick="confirmDelete()">Yes</button>
-				</div>
+				<div class="footer"><button class="btn" onclick="closePopup()">No</button><button class="btn danger" onclick="confirmDelete()">Yes</button></div>
 			</div>
 		</div>
 	</div>
@@ -175,477 +176,317 @@
 	<div id="pill" class="hidden" onclick="openActiveJob()"></div>
 	<div id="toast" class="hidden"></div>
 
-	<script>
-		// C# calls initHome/updateCards/updateCatalog/updateJobs/updateMeta/downloadDone/homeToast/homeBusy.
-		const host = chrome.webview;
-		let updateReady = false;
-		let cards = [];
-		let catalog = [];
-		let jobs = [];
-		let cardsSig = "";
-		let listSig = "";
-		let detailJobId = null;
-		let partRows = {};
-		let meta = null;
-		let busy = false;
-		let deleteId = null;
-		let deleteJobId = null;
-		let selectedJobId = null;
-		let toastTimer = null;
+<script>
+	const host = chrome.webview;
+	let updateReady = false, cards = [], groups = [], jobs = [], meta = null, busy = false;
+	let cardsSig = "", groupJobsSig = "";
+	let deleteId = null, deleteJobId = null, toastTimer = null;
+	let nav = [{ view: "home" }];
+	let currentGroupId = null;
 
-		const ICONS = {
-			add: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="19"/><path d="M24 15v18M15 24h18"/></svg>`,
-			folder: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13a3 3 0 0 1 3-3h9l5 6h18a3 3 0 0 1 3 3v17a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z"/></svg>`,
-			archive: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="38" height="9" rx="2"/><path d="M8 17v20a3 3 0 0 0 3 3h26a3 3 0 0 0 3-3V17"/><path d="M19 23h10"/></svg>`,
-			local: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="12" width="36" height="24" rx="3"/><path d="M6 28h36"/><circle cx="13" cy="32" r="1.6"/><circle cx="19" cy="32" r="1.6"/></svg>`,
-			download: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M24 7v22M14 21l10 10 10-10"/><path d="M8 39h32"/></svg>`
+	const ICONS = {
+		add: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="19"/><path d="M24 15v18M15 24h18"/></svg>`,
+		folder: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13a3 3 0 0 1 3-3h9l5 6h18a3 3 0 0 1 3 3v17a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z"/></svg>`,
+		archive: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="38" height="9" rx="2"/><path d="M8 17v20a3 3 0 0 0 3 3h26a3 3 0 0 0 3-3V17"/><path d="M19 23h10"/></svg>`,
+		local: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="12" width="36" height="24" rx="3"/><path d="M6 28h36"/><circle cx="13" cy="32" r="1.6"/><circle cx="19" cy="32" r="1.6"/></svg>`,
+		download: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M24 7v22M14 21l10 10 10-10"/><path d="M8 39h32"/></svg>`
+	};
+	const ICON_BTN = {
+		download: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>`,
+		resume: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>`,
+		pause: `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/></svg>`,
+		queued: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>`
+	};
+	document.getElementById("choiceLocalIcon").innerHTML = ICONS.local;
+	document.getElementById("choiceDownloadIcon").innerHTML = ICONS.download;
+
+	function send(msg) { host.postMessage(msg); }
+	function iconImg(uri, fallback) { return uri ? `<img src="${uri}" alt="">` : fallback; }
+	function groupById(id, list) {
+		for (const g of (list || groups)) {
+			if (g.id === id) return g;
+			const c = groupById(id, g.children);
+			if (c) return c;
+		}
+		return null;
+	}
+	function groupJobs(groupId) { return jobs.filter(j => j.groupId === groupId); }
+	function jobPercent(j) { const p = j.progress; return p && p.total > 0 ? Math.min(100, p.done * 100 / p.total) : 0; }
+	function radialSvg() {
+		const C = (2 * Math.PI * 20).toFixed(2);
+		return `<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="none" stroke="#2a2a30" stroke-width="4"/><circle class="ringFg" cx="24" cy="24" r="20" fill="none" stroke="#4cafef" stroke-width="4" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C}" transform="rotate(-90 24 24)"/><text class="ringLabel" x="24" y="24" text-anchor="middle" dominant-baseline="central" fill="#4cafef" font-size="11" font-weight="600">0%</text></svg>`;
+	}
+
+	// ===== Navigation =====
+	function navTop() { return nav[nav.length - 1]; }
+	function render() {
+		const t = navTop();
+		currentGroupId = t.groupId || null;
+		document.getElementById("backBtn").classList.toggle("hidden", nav.length <= 1);
+		for (const v of ["Home", "List", "Group", "Versions"]) document.getElementById("view" + v).classList.add("hidden");
+		const title = document.getElementById("pageTitle"), sub = document.getElementById("pageSub");
+		if (t.view === "home") { document.getElementById("viewHome").classList.remove("hidden"); title.textContent = "MHTML Viewer"; sub.textContent = "Pick a documentation collection, or add your own."; renderCards(); }
+		else if (t.view === "list") { document.getElementById("viewList").classList.remove("hidden"); title.textContent = "Download Docs"; sub.textContent = "Pick a collection."; renderGroups(); }
+		else if (t.view === "group") { const g = groupById(t.groupId); document.getElementById("viewGroup").classList.remove("hidden"); title.textContent = g ? g.name : "Download"; sub.textContent = "Download progress for this collection."; renderGroupView(); }
+		else if (t.view === "versions") { const g = groupById(t.groupId); document.getElementById("viewVersions").classList.remove("hidden"); title.textContent = (g ? g.name : "Download") + " — Select version"; sub.textContent = "Choose a version to download."; renderVersions(); }
+		renderPill();
+	}
+	function push(v) { nav.push(v); render(); }
+	function goBack() { if (nav.length > 1) { nav.pop(); render(); } }
+	function openDownloadList() { push({ view: "list" }); send({ type: "refreshCatalog", silent: true }); }
+	function openGroup(id) { push({ view: "group", groupId: id }); }
+	function openVersions(id) { push({ view: "versions", groupId: id }); send({ type: "refreshCatalog", silent: true }); }
+	function openActiveJob() { const a = jobs.find(j => j.state === "downloading") || jobs[0]; if (a) openGroup(a.groupId); }
+
+	// ===== C# entry points =====
+	function initHome(c, g, j, m) { cards = c || []; groups = g || []; jobs = j || []; meta = m || null; nav = [{ view: "home" }]; cardsSig = ""; groupJobsSig = ""; homeBusy(false); closePopup(); render(); renderMeta(); }
+	function updateCards(c) { cards = c || []; if (navTop().view === "home") renderCards(); if (navTop().view === "versions") renderVersions(); }
+	function updateCatalog(g) { groups = g || []; const v = navTop().view; if (v === "list") renderGroups(); else if (v === "versions") renderVersions(); else if (v === "group") renderGroupView(); }
+	function updateJobs(list) { jobs = list || []; const v = navTop().view; if (v === "home") renderCards(); else if (v === "group") renderGroupView(); else if (v === "versions") renderVersions(); else if (v === "list") renderGroups(); renderPill(); }
+	function updateMeta(m, ready) { meta = m || null; updateReady = !!ready; renderMeta(); }
+
+	// ===== Home cards =====
+	function renderCards() {
+		const sig = cards.map(c => [c.id, c.kind, c.missing, c.update, c.name, c.version, c.icon ? 1 : 0].join(":")).join("|") + "#" + jobs.map(j => j.id).join("|");
+		if (sig !== cardsSig) {
+			cardsSig = sig;
+			const wrap = document.getElementById("cards"); wrap.innerHTML = "";
+			for (const card of cards) {
+				const job = card.catalogId ? jobs.find(j => j.id === card.catalogId) : null;
+				const el = document.createElement("div");
+				el.className = "card kind-" + card.kind + (card.missing ? " missing" : "") + (job ? " updating" : "");
+				if (job) el.dataset.jobId = job.id;
+				const icon = document.createElement("div"); icon.className = "cardIcon";
+				icon.innerHTML = job ? radialSvg() : iconImg(card.icon, ICONS[card.kind] || ICONS.folder);
+				const name = document.createElement("div"); name.className = "cardName"; name.textContent = card.name; name.title = card.name;
+				const sub = document.createElement("div"); sub.className = "cardSub";
+				sub.textContent = job ? "Updating…" : card.kind === "add" ? "Local or Download"
+					: (card.kind === "archive" ? "Archive" : "Folder")
+					+ (card.source === "local" ? " · Local" : card.source === "download" ? " · Download" : "")
+					+ (card.missing ? " · Missing" : "");
+				el.appendChild(icon); el.appendChild(name); el.appendChild(sub);
+				if (card.version) { const v = document.createElement("div"); v.className = "cardVersion"; v.textContent = "v" + card.version; el.appendChild(v); }
+				if (job) {
+					el.title = "Update in progress — click for details";
+					el.onclick = () => { if (!busy) openGroup(job.groupId); };
+					wrap.appendChild(el); continue;
+				}
+				if (card.update) { const up = document.createElement("button"); up.className = "cardUpdate"; up.textContent = "⟳ Update"; up.onclick = e => { e.stopPropagation(); send({ type: "updateDoc", id: card.id }); }; el.appendChild(up); }
+				if (!card.internal && card.kind !== "add") { const del = document.createElement("button"); del.className = "cardDelete"; del.title = "Delete"; del.textContent = "✕"; del.onclick = e => { e.stopPropagation(); askDelete(card); }; el.appendChild(del); }
+				el.onclick = () => {
+					if (busy) return;
+					if (card.kind === "add") { showPanel("panelAdd"); return; }
+					if (card.missing) { homeToast("\"" + card.name + "\" is missing on disk. Delete it or restore the folder.", true); return; }
+					send({ type: "openDoc", id: card.id });
+				};
+				wrap.appendChild(el);
+			}
+			for (const j of jobs) {
+				if (cards.some(c => c.catalogId === j.id)) continue;
+				const g = groupById(j.groupId);
+				const el = document.createElement("div"); el.className = "card kind-download"; el.dataset.jobId = j.id;
+				const icon = document.createElement("div"); icon.className = "cardIcon"; icon.innerHTML = radialSvg();
+				const name = document.createElement("div"); name.className = "cardName"; name.textContent = j.name; name.title = j.name;
+				const sub = document.createElement("div"); sub.className = "cardSub";
+				const del = document.createElement("button"); del.className = "cardDelete"; del.title = "Delete download + files"; del.textContent = "✕"; del.onclick = e => { e.stopPropagation(); askDeleteJob(j); };
+				const v = document.createElement("div"); v.className = "cardVersion"; v.textContent = "v" + j.version;
+				el.appendChild(icon); el.appendChild(name); el.appendChild(sub); el.appendChild(v); el.appendChild(del);
+				el.onclick = () => { if (!busy) openGroup(j.groupId); };
+				wrap.appendChild(el);
+			}
+		}
+		updateJobCards();
+	}
+	function updateJobCards() {
+		const C = 2 * Math.PI * 20;
+		document.querySelectorAll(".card[data-job-id]").forEach(el => {
+			const j = jobs.find(x => x.id === el.dataset.jobId); if (!j) return;
+			const pct = jobPercent(j);
+			const maint = !!(j.progress && j.progress.status === "maintenance");
+			const color = maint ? "#f0c36d" : j.state === "downloading" ? "#4cafef" : j.state === "paused" ? "#f0c36d" : "#9a9aa5";
+			const ring = el.querySelector(".ringFg"); ring.style.strokeDashoffset = (C * (1 - Math.min(100, pct) / 100)).toFixed(2); ring.setAttribute("stroke", color);
+			const label = el.querySelector(".ringLabel"); label.textContent = j.state === "queued" ? "#" + j.queuePos : Math.round(pct) + "%"; label.setAttribute("fill", color);
+			const verb = maint ? "Maintenance" : el.classList.contains("updating") ? "Updating" : "Downloading";
+			el.querySelector(".cardSub").textContent = j.state === "downloading" ? verb + " · " + pct.toFixed(0) + "%" : j.state === "queued" ? "Queued #" + j.queuePos : "Paused · " + pct.toFixed(0) + "%";
+		});
+	}
+
+	// ===== Download Docs list (nesting) =====
+	function renderGroups() {
+		const list = document.getElementById("groupList"); list.innerHTML = "";
+		if (!groups.length) { list.innerHTML = '<p class="muted">No downloads configured.</p>'; return; }
+		const addRow = (g, isChild) => {
+			const row = document.createElement("div"); row.className = "gRow" + (isChild ? " child" : "");
+			const ic = document.createElement("div"); ic.className = "gIcon"; ic.innerHTML = iconImg(g.icon, ICONS.download);
+			const info = document.createElement("div"); info.className = "gInfo";
+			const nm = document.createElement("div"); nm.className = "gName"; nm.textContent = g.name;
+			const mt = document.createElement("div"); mt.className = "gMeta";
+			const total = g.versions.reduce((s, v) => s + (v.size || 0), 0);
+			const active = groupJobs(g.id).find(j => j.state === "downloading");
+			mt.textContent = g.versions.length + " version" + (g.versions.length > 1 ? "s" : "") + (total ? " · " + formatBytes(total) : "")
+				+ (active ? " · Downloading…" : "") + (g.children.length ? " · " + g.children.length + " sub-collection" + (g.children.length > 1 ? "s" : "") : "");
+			info.appendChild(nm); info.appendChild(mt);
+			info.onclick = () => openGroup(g.id);
+			const btn = document.createElement("button"); btn.className = "btn icon accent"; btn.innerHTML = ICON_BTN.download; btn.title = "Download";
+			btn.onclick = e => { e.stopPropagation(); openVersions(g.id); };
+			row.appendChild(ic); row.appendChild(info); row.appendChild(btn);
+			list.appendChild(row);
+			for (const c of g.children) addRow(c, true);
 		};
-		const ICON_BTN = {
-			download: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>`,
-			resume: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>`,
-			pause: `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/></svg>`,
-			queued: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>`
-		};
-		document.getElementById("choiceLocalIcon").innerHTML = ICONS.local;
-		document.getElementById("choiceDownloadIcon").innerHTML = ICONS.download;
+		for (const g of groups) addRow(g, false);
+	}
 
-		function send(msg) { host.postMessage(msg); }
-
-		function initHome(cardsData, catalogData, jobsData, metaData) {
-			cards = cardsData || [];
-			catalog = catalogData || [];
-			jobs = jobsData || [];
-			meta = metaData || null;
-			selectedJobId = null;
-			homeBusy(false);
-			renderCards();
-			renderMeta();
-			closePopup();
-		}
-
-		function updateCards(cardsData) {
-			cards = cardsData || [];
-			renderCards();
-			renderDownloadList();
-		}
-
-		function updateCatalog(catalogData) {
-			catalog = catalogData || [];
-			renderDownloadList();
-		}
-
-		function updateJobs(list) {
-			jobs = list || [];
-			renderCards();
-			if (!document.getElementById("panelDownload").classList.contains("hidden")) renderDownloadPanel();
-			renderPill();
-		}
-
-		function updateMeta(metaData, ready) {
-			meta = metaData || null;
-			updateReady = !!ready;
-			renderMeta();
-		}
-
-		function renderMeta() {
-			const ub = document.getElementById("appUpdateBtn");
-			const cb2 = document.getElementById("appUpdateCancelBtn");
-			const downloading = !!(meta && meta.updateProgress >= 0);
-			if (downloading) {
-				ub.classList.remove("hidden"); ub.disabled = true;
-				ub.textContent = "Updating... " + Math.round(meta.updateProgress * 100) + "%";
-				ub.title = meta.updateStatus || "";
-				ub.onclick = null;
-				cb2.classList.remove("hidden");
-			} else if (meta && meta.updateVersion && updateReady) {
-				ub.classList.remove("hidden"); ub.disabled = false;
-				ub.textContent = "\u27f3 Restart to update";
-				ub.title = "Install v" + meta.updateVersion + " silently and restart";
-				ub.onclick = () => send({ type: "restartUpdate" });
-				cb2.classList.add("hidden");
-			} else if (meta && meta.updateVersion) {
-				ub.classList.remove("hidden"); ub.disabled = false;
-				ub.textContent = "\u2b06 Update to v" + meta.updateVersion;
-				ub.title = "";
-				ub.onclick = () => send({ type: "installUpdate" });
-				cb2.classList.add("hidden");
-			} else {
-				ub.classList.add("hidden"); cb2.classList.add("hidden");
+	// ===== Group process page =====
+	function renderGroupView() {
+		const g = groupById(currentGroupId);
+		const gj = groupJobs(currentGroupId);
+		const empty = document.getElementById("groupEmpty");
+		const wrap = document.getElementById("groupJobs");
+		empty.classList.toggle("hidden", gj.length > 0);
+		const sig = gj.map(j => j.id + ":" + j.state).join("|") + "#" + (g && g.icon ? 1 : 0);
+		if (sig !== groupJobsSig) {
+			groupJobsSig = sig;
+			wrap.innerHTML = "";
+			for (const j of gj) {
+				const card = document.createElement("div"); card.className = "gJob"; card.dataset.jobId = j.id;
+				const head = document.createElement("div"); head.className = "gJobHead";
+				const ic = document.createElement("div"); ic.className = "gIcon"; ic.innerHTML = iconImg(g ? g.icon : null, ICONS.download);
+				const tt = document.createElement("div"); tt.className = "gJobTitle"; tt.innerHTML = `${j.name}<small>Version ${j.version}</small>`;
+				head.appendChild(ic); head.appendChild(tt);
+				const bar = document.createElement("div"); bar.className = "bar"; const fill = document.createElement("div"); fill.className = "barFill"; bar.appendChild(fill);
+				const stats = document.createElement("div"); stats.className = "dlStats";
+				const status = document.createElement("div"); status.className = "dlStatus muted";
+				const parts = document.createElement("div"); parts.className = "dlParts";
+				const actions = document.createElement("div"); actions.className = "gJobActions";
+				const pause = document.createElement("button"); pause.className = "btn danger"; pause.textContent = "Pause"; pause.onclick = () => send({ type: "pauseDownload", id: j.id });
+				const resume = document.createElement("button"); resume.className = "btn accent"; resume.textContent = "Resume Download"; resume.onclick = () => send({ type: "startDownload", id: j.id });
+				const del = document.createElement("button"); del.className = "btn"; del.textContent = "Delete"; del.onclick = () => askDeleteJob(j);
+				actions.appendChild(pause); actions.appendChild(resume); actions.appendChild(del);
+				card.appendChild(head); card.appendChild(bar); card.appendChild(stats); card.appendChild(status); card.appendChild(parts); card.appendChild(actions);
+				wrap.appendChild(card);
 			}
-			document.getElementById("verText").textContent = "Current version: " + (meta ? meta.version : "?");
-			document.getElementById("installDirText").textContent = "Install folder: " + (meta && meta.installDir ? meta.installDir : "?");
-			document.getElementById("autoInstall").checked = !!(meta && meta.autoInstall);
-			const cb = document.getElementById("checkBtn");
-			cb.disabled = !!(meta && (meta.checking || meta.updateProgress >= 0));
-			cb.textContent = meta && meta.checking ? "Checking..." : "Check for updates";
-			const ib = document.getElementById("installNowBtn");
-			ib.classList.toggle("hidden", !(meta && meta.updateVersion));
-			ib.disabled = downloading;
-			if (updateReady && meta && meta.updateVersion) {
-				ib.textContent = "\u27f3 Restart & install";
-				ib.onclick = () => send({ type: "restartUpdate" });
-			} else {
-				ib.textContent = "Install update";
-				ib.onclick = () => send({ type: "installUpdate" });
-			}
-			document.getElementById("settingsStatus").textContent = !meta ? ""
-				: downloading ? (meta.updateStatus || "Downloading...")
-				: meta.checking ? "Checking for updates..."
-				: meta.updateVersion ? (updateReady
-					? "Update ready: v" + meta.updateVersion + " \u2014 restart to install."
-					: "Update available: v" + meta.updateVersion
-						+ (meta.updateBlocked ? " (auto-update diblokir: gagal dipasang berulang)" : (meta.autoInstall ? " (auto install on)" : "")))
-				: "You are up to date.";
-			renderDownloadList();
 		}
-
-		function jobPercent(j) {
-			const p = j.progress;
-			return p && p.total > 0 ? Math.min(100, p.done * 100 / p.total) : 0;
-		}
-
-		function radialSvg() {
-			const C = (2 * Math.PI * 20).toFixed(2);
-			return `<svg viewBox="0 0 48 48">
-				<circle cx="24" cy="24" r="20" fill="none" stroke="#2a2a30" stroke-width="4"/>
-				<circle class="ringFg" cx="24" cy="24" r="20" fill="none" stroke="#4cafef" stroke-width="4" stroke-linecap="round"
-					stroke-dasharray="${C}" stroke-dashoffset="${C}" transform="rotate(-90 24 24)"/>
-				<text class="ringLabel" x="24" y="24" text-anchor="middle" dominant-baseline="central" fill="#4cafef" font-size="11" font-weight="600">0%</text>
-			</svg>`;
-		}
-
-		function renderCards() {
-			const sig = cards.map(c => [c.id, c.kind, c.missing, c.update, c.name].join(":")).join("|")
-				+ "#" + jobs.map(j => j.id).join("|");
-			if (sig !== cardsSig) {
-				cardsSig = sig;
-				const wrap = document.getElementById("cards");
-				wrap.innerHTML = "";
-				for (const card of cards) {
-					// Job update untuk koleksi ini: pakai card yang sudah ada, bukan card baru.
-					const job = card.catalogId ? jobs.find(j => j.id === card.catalogId) : null;
-					const el = document.createElement("div");
-					el.className = "card kind-" + card.kind + (card.missing ? " missing" : "") + (job ? " updating" : "");
-					if (job) el.dataset.jobId = job.id;
-					const icon = document.createElement("div");
-					icon.className = "cardIcon";
-					icon.innerHTML = job ? radialSvg() : (ICONS[card.kind] || ICONS.folder);
-					const name = document.createElement("div");
-					name.className = "cardName";
-					name.textContent = card.name;
-					name.title = card.name;
-					const sub = document.createElement("div");
-					sub.className = "cardSub";
-					sub.textContent = job ? "Updating\u2026" : card.kind === "add" ? "Local or Download"
-						: (card.kind === "archive" ? "Archive" : "Folder")
-						+ (card.source === "local" ? " \u00b7 Local" : card.source === "download" ? " \u00b7 Download" : "")
-						+ (card.missing ? " \u00b7 Missing" : "");
-					el.appendChild(icon); el.appendChild(name); el.appendChild(sub);
-					if (job) {
-						el.title = "Update in progress \u2014 click for details";
-						el.onclick = () => { if (busy) return; selectedJobId = job.id; showPanel("panelDownload"); };
-						wrap.appendChild(el);
-						continue;
-					}
-					if (card.update) {
-						const up = document.createElement("button");
-						up.className = "cardUpdate";
-						up.textContent = "\u27f3 Update";
-						up.onclick = e => { e.stopPropagation(); send({ type: "updateDoc", id: card.id }); };
-						el.appendChild(up);
-					}
-					if (!card.internal && card.kind !== "add") {
-						const del = document.createElement("button");
-						del.className = "cardDelete";
-						del.title = "Delete";
-						del.textContent = "\u2715";
-						del.onclick = e => { e.stopPropagation(); askDelete(card); };
-						el.appendChild(del);
-					}
-					el.onclick = () => {
-						if (busy) return;
-						if (card.kind === "add") { showPanel("panelAdd"); return; }
-						if (card.missing) { homeToast("\"" + card.name + "\" is missing on disk. Delete it or restore the folder.", true); return; }
-						send({ type: "openDoc", id: card.id });
-					};
-					wrap.appendChild(el);
-				}
-				for (const j of jobs) {
-					if (cards.some(c => c.catalogId === j.id)) continue; // sudah tampil di card koleksinya
-					const el = document.createElement("div");
-					el.className = "card kind-download";
-					el.dataset.jobId = j.id;
-					const icon = document.createElement("div");
-					icon.className = "cardIcon";
-					icon.innerHTML = radialSvg();
-					const name = document.createElement("div");
-					name.className = "cardName";
-					name.textContent = j.name;
-					name.title = j.name;
-					const sub = document.createElement("div");
-					sub.className = "cardSub";
-					const del = document.createElement("button");
-					del.className = "cardDelete";
-					del.title = "Delete download + files";
-					del.textContent = "\u2715";
-					del.onclick = e => { e.stopPropagation(); askDeleteJob(j); };
-					el.appendChild(icon); el.appendChild(name); el.appendChild(sub); el.appendChild(del);
-					el.onclick = () => { if (busy) return; selectedJobId = j.id; showPanel("panelDownload"); };
-					wrap.appendChild(el);
-				}
-			}
-			updateJobCards();
-		}
-
-		function updateJobCards() {
-			const C = 2 * Math.PI * 20;
-			document.querySelectorAll(".card[data-job-id]").forEach(el => {
-				const j = jobs.find(x => x.id === el.dataset.jobId);
-				if (!j) return;
-				const pct = jobPercent(j);
-				const maint = !!(j.progress && j.progress.status === "maintenance");
-				const color = maint ? "#f0c36d" : j.state === "downloading" ? "#4cafef" : j.state === "paused" ? "#f0c36d" : "#9a9aa5";
-				const ring = el.querySelector(".ringFg");
-				ring.style.strokeDashoffset = (C * (1 - Math.min(100, pct) / 100)).toFixed(2);
-				ring.setAttribute("stroke", color);
-				const label = el.querySelector(".ringLabel");
-				label.textContent = j.state === "queued" ? "#" + j.queuePos : Math.round(pct) + "%";
-				label.setAttribute("fill", color);
-				const verb = maint ? "Maintenance" : el.classList.contains("updating") ? "Updating" : "Downloading";
-				el.querySelector(".cardSub").textContent =
-					j.state === "downloading" ? verb + " \u00b7 " + pct.toFixed(0) + "%"
-					: j.state === "queued" ? "Queued #" + j.queuePos
-					: "Paused \u00b7 " + pct.toFixed(0) + "%";
-			});
-		}
-
-		function chooseLocal() { closePopup(); send({ type: "addLocal" }); }
-		// Add Docs -> Download: SELALU tampilkan Download List Docs, walau ada yang sedang download.
-		function chooseDownload() { selectedJobId = null; showPanel("panelDownload"); }
-
-		function renderDownloadList() {
-			const sig = catalog.map(e => e.id + ":" + e.parts.reduce((s, p) => s + (p.size || 0), 0)).join("|")
-				+ "#" + jobs.map(j => j.id + ":" + j.state + ":" + j.queuePos).join("|")
-				+ "#" + cards.map(c => c.catalogId || "").join("|")
-				+ "#" + (meta ? meta.docUpdates.map(u => u.catalogId).join("|") : "");
-			if (sig === listSig) return;
-			listSig = sig;
-			const list = document.getElementById("downloadList");
-			list.innerHTML = "";
-			for (const entry of catalog) {
-				const row = document.createElement("div");
-				row.className = "dlRow";
-				const info = document.createElement("div");
-				const nm = document.createElement("div"); nm.className = "dlRowName"; nm.textContent = entry.name;
-				const metaEl = document.createElement("div"); metaEl.className = "dlRowMeta";
-				const total = entry.parts.reduce((s, p) => s + (p.size || 0), 0);
-				const j = jobs.find(x => x.id === entry.id);
-				metaEl.textContent = entry.parts.length + " parts" + (total ? " \u00b7 " + formatBytes(total) : "")
-					+ (j ? " \u00b7 " + (j.state === "queued" ? "Queued #" + j.queuePos : j.state === "downloading" ? (j.progress && j.progress.status === "maintenance" ? "Maintenance" : "Downloading") : "Paused") : "");
-				info.appendChild(nm); info.appendChild(metaEl);
-				const btn = document.createElement("button");
-				btn.className = "btn icon";
-				const upd = meta ? meta.docUpdates.find(u => u.catalogId === entry.id) : null;
-				const added = cards.some(c => c.catalogId === entry.id);
-				if (j && j.state === "downloading") {
-					btn.classList.add("danger");
-					btn.innerHTML = ICON_BTN.pause; btn.title = "Pause";
-					btn.onclick = () => send({ type: "pauseDownload", id: entry.id });
-				} else if (j && j.state === "paused") {
-					btn.classList.add("accent");
-					btn.innerHTML = ICON_BTN.resume; btn.title = "Resume";
-					btn.onclick = () => send({ type: "startDownload", id: entry.id });
-				} else if (j) {
-					btn.innerHTML = ICON_BTN.queued; btn.title = "Queued #" + j.queuePos; btn.disabled = true;
-				} else if (upd) {
-					btn.classList.add("accent");
-					btn.innerHTML = ICON_BTN.download; btn.title = "Update";
-					btn.onclick = () => send({ type: "updateDoc", id: upd.docId });
-				} else if (added) {
-					btn.className = "btn";
-					btn.textContent = "Added \u2713"; btn.disabled = true;
-				} else {
-					btn.classList.add("accent");
-					btn.innerHTML = ICON_BTN.download; btn.title = "Download";
-					btn.onclick = () => send({ type: "startDownload", id: entry.id });
-				}
-				row.appendChild(info); row.appendChild(btn);
-				list.appendChild(row);
-			}
-			if (!catalog.length) list.innerHTML = '<p class="muted">No downloads configured.</p>';
-		}
-
-		function showDownloadList() { selectedJobId = null; renderDownloadPanel(); send({ type: "refreshCatalog", silent: true }); }
-		function pauseSelected() { if (selectedJobId) send({ type: "pauseDownload", id: selectedJobId }); }
-		function resumeSelected() { if (selectedJobId) send({ type: "startDownload", id: selectedJobId }); }
-
-		function renderDownloadPanel() {
-			if (selectedJobId && !jobs.some(j => j.id === selectedJobId)) selectedJobId = null;
-			const j = jobs.find(x => x.id === selectedJobId) || null;
-			document.getElementById("downloadList").classList.toggle("hidden", !!j);
-			document.getElementById("downloadProgress").classList.toggle("hidden", !j);
-			document.getElementById("dlBack").classList.toggle("hidden", !j);
-			document.getElementById("dlRefresh").classList.toggle("hidden", !!j);
-			document.getElementById("dlPause").classList.toggle("hidden", !j || j.state !== "downloading");
-			document.getElementById("dlResume").classList.toggle("hidden", !j || j.state !== "paused");
-			if (j) renderJobDetail(j); else { detailJobId = null; renderDownloadList(); }
-		}
-
-		function renderJobDetail(j) {
-			const p = j.progress;
-			const total = p ? p.total : 0, done = p ? p.done : 0;
+		updateGroupJobCards();
+	}
+	function updateGroupJobCards() {
+		document.querySelectorAll(".gJob[data-job-id]").forEach(card => {
+			const j = jobs.find(x => x.id === card.dataset.jobId); if (!j) return;
+			const p = j.progress, total = p ? p.total : 0, done = p ? p.done : 0;
 			const pct = total > 0 ? Math.min(100, done * 100 / total) : 0;
-			document.getElementById("dlName").textContent = j.name;
-			document.getElementById("dlBar").style.width = pct.toFixed(1) + "%";
-			let stats = pct.toFixed(1) + "%  \u00b7  " + formatBytes(done) + " / " + formatBytes(total);
+			card.querySelector(".barFill").style.width = pct.toFixed(1) + "%";
+			let stats = pct.toFixed(1) + "%  ·  " + formatBytes(done) + " / " + formatBytes(total);
 			if (p && p.speed > 0 && j.state === "downloading" && p.status !== "maintenance") {
-				stats += "  \u00b7  " + formatBytes(p.speed) + "/s";
-				stats += "  \u00b7  ETA " + formatEta(Math.max(0, Math.round((total - done) / p.speed)));
+				stats += "  ·  " + formatBytes(p.speed) + "/s  ·  ETA " + formatEta(Math.max(0, Math.round((total - done) / p.speed)));
 			}
-			document.getElementById("dlStats").textContent = stats;
-			const statusEl = document.getElementById("dlStatus");
+			card.querySelector(".dlStats").textContent = stats;
+			const statusEl = card.querySelector(".dlStatus");
 			let status = j.message || (p ? p.message : "");
 			if (j.state === "queued") status = "Queued (#" + j.queuePos + ") - waiting for the active download.";
-			else if (j.state === "downloading" && !status) status = (p && p.status === "maintenance") ? "Maintenance on GitHub - waiting for the update to complete..." : "Downloading...";
+			else if (j.state === "downloading" && !status) status = (p && p.status === "maintenance") ? "Maintenance on GitHub - waiting..." : "Downloading...";
 			statusEl.textContent = status;
-			statusEl.className = (p && (p.status === "retrying" || p.status === "waiting" || p.status === "maintenance")) ? "warn" : "muted";
-			const partsEl = document.getElementById("dlParts");
+			statusEl.className = "dlStatus " + ((p && (p.status === "retrying" || p.status === "waiting" || p.status === "maintenance")) ? "warn" : "muted");
+			const partsEl = card.querySelector(".dlParts");
 			const count = p ? p.parts.length : 0;
-			if (detailJobId !== j.id || partsEl.childElementCount !== count) {
-				detailJobId = j.id;
-				partRows = {};
+			if (partsEl.childElementCount !== count) {
 				partsEl.innerHTML = "";
 				if (p) for (const part of p.parts) {
-					const row = document.createElement("div"); row.className = "partRow";
+					const row = document.createElement("div"); row.className = "partRow"; row.dataset.part = part.name;
 					const nm = document.createElement("span"); nm.textContent = part.name;
-					const bar = document.createElement("div"); bar.className = "partBar";
-					const fill = document.createElement("div"); fill.className = "partFill";
-					bar.appendChild(fill);
+					const bar = document.createElement("div"); bar.className = "partBar"; const fill = document.createElement("div"); fill.className = "partFill"; bar.appendChild(fill);
 					const st = document.createElement("span"); st.className = "partState";
-					row.appendChild(nm); row.appendChild(bar); row.appendChild(st);
-					partsEl.appendChild(row);
-					partRows[part.name] = { fill, st };
+					row.appendChild(nm); row.appendChild(bar); row.appendChild(st); partsEl.appendChild(row);
 				}
 			}
-			if (!p) return;
-			for (const part of p.parts) {
-				const r = partRows[part.name];
-				if (!r) continue;
+			if (p) for (const part of p.parts) {
+				const row = partsEl.querySelector(`[data-part="${part.name}"]`); if (!row) continue;
 				const pp = part.size > 0 ? Math.min(100, part.done * 100 / part.size) : (part.state === "done" ? 100 : 0);
-				r.fill.style.width = pp.toFixed(1) + "%";
-				r.fill.classList.toggle("done", part.state === "done");
-				r.st.textContent = part.state === "done" ? "\u2713" : part.state === "error" ? "retry" : pp.toFixed(0) + "%";
+				const fill = row.querySelector(".partFill"); fill.style.width = pp.toFixed(1) + "%"; fill.classList.toggle("done", part.state === "done");
+				row.querySelector(".partState").textContent = part.state === "done" ? "✓" : part.state === "error" ? "retry" : pp.toFixed(0) + "%";
 			}
-		}
-
-		function renderPill() {
-			const pill = document.getElementById("pill");
-			const active = jobs.find(j => j.state === "downloading");
-			if (!active) { pill.classList.add("hidden"); return; }
-			const maint = active.progress && active.progress.status === "maintenance";
-			pill.textContent = maint ? "\u23f3 " + active.name + " \u00b7 maintenance" : "\u2b07 " + active.name + " \u00b7 " + jobPercent(active).toFixed(0) + "%";
-			pill.classList.toggle("hidden", !document.getElementById("overlay").classList.contains("hidden"));
-		}
-
-		function openActiveJob() {
-			const active = jobs.find(j => j.state === "downloading") || jobs[0];
-			if (!active) return;
-			selectedJobId = active.id;
-			showPanel("panelDownload");
-		}
-
-		function downloadDone(name, error, id, updateMode) {
-			if (error === "paused") homeToast("\"" + name + "\" paused. Partial files are kept for resume.", false);
-			else if (error) homeToast("Download failed: " + error, true);
-			else {
-				homeToast(updateMode ? "\"" + name + "\" updated to the latest version." : "\"" + name + "\" downloaded and added to the list.", false);
-				if (selectedJobId === id) { selectedJobId = null; closePopup(); }
-			}
-		}
-
-		function askDelete(card) {
-			deleteId = card.id; deleteJobId = null;
-			document.getElementById("diskLabel").classList.remove("hidden");
-			document.getElementById("deleteText").textContent = "Remove \"" + card.name + "\" from the list?";
-			document.getElementById("deleteDisk").checked = false;
-			document.getElementById("diskWarn").classList.add("hidden");
-			showPanel("panelDelete");
-		}
-
-		function askDeleteJob(j) {
-			deleteJobId = j.id; deleteId = null;
-			document.getElementById("deleteText").textContent = "Delete \"" + j.name + "\" download and remove its files from disk?";
-			document.getElementById("diskLabel").classList.add("hidden"); // job selalu hapus disk
-			document.getElementById("diskWarn").classList.remove("hidden");
-			showPanel("panelDelete");
-		}
-
-		function confirmDelete() {
-			if (deleteJobId) {
-				send({ type: "deleteDownload", id: deleteJobId });
-				deleteJobId = null;
-				closePopup();
-				return;
-			}
-			if (!deleteId) return;
-			send({ type: "deleteDoc", id: deleteId, disk: document.getElementById("deleteDisk").checked });
-			deleteId = null;
-			closePopup();
-		}
-
-		function showPanel(id) {
-			document.getElementById("overlay").classList.remove("hidden");
-			document.querySelectorAll(".panel").forEach(p => p.classList.add("hidden"));
-			document.getElementById(id).classList.remove("hidden");
-			document.getElementById("pill").classList.add("hidden");
-			if (id === "panelDownload") { renderDownloadPanel(); send({ type: "refreshCatalog", silent: true }); }
-			if (id === "panelSettings") renderMeta();
-		}
-
-		function closePopup() {
-			document.getElementById("overlay").classList.add("hidden");
-			document.querySelectorAll(".panel").forEach(p => p.classList.add("hidden"));
-			renderPill();
-		}
-
-		function homeBusy(on) {
-			busy = !!on;
-			document.getElementById("busyOverlay").classList.toggle("hidden", !busy);
-		}
-
-		function homeToast(msg, isError) {
-			const t = document.getElementById("toast");
-			t.textContent = msg;
-			t.className = isError ? "error" : "ok";
-			if (toastTimer) clearTimeout(toastTimer);
-			toastTimer = setTimeout(() => { t.className = "hidden"; }, 5000);
-		}
-
-		function formatBytes(n) {
-			if (!n || n < 0) return "0 B";
-			if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB";
-			if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
-			if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
-			return n + " B";
-		}
-
-		function formatEta(s) {
-			if (s >= 3600) return Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m";
-			if (s >= 60) return Math.floor(s / 60) + "m " + (s % 60) + "s";
-			return s + "s";
-		}
-
-		document.getElementById("deleteDisk").addEventListener("change", e => {
-			document.getElementById("diskWarn").classList.toggle("hidden", !e.target.checked);
+			const pause = card.querySelector(".gJobActions .danger"), resume = card.querySelector(".gJobActions .accent");
+			pause.classList.toggle("hidden", j.state !== "downloading");
+			resume.classList.toggle("hidden", j.state !== "paused");
 		});
-		document.getElementById("autoInstall").addEventListener("change", e => {
-			send({ type: "setAutoInstall", value: e.target.checked });
-		});
-		document.getElementById("overlay").addEventListener("mousedown", e => {
-			if (e.target === e.currentTarget) closePopup();
-		});
-		document.addEventListener("keydown", e => { if (e.key === "Escape") closePopup(); });
-	</script>
+	}
+
+	// ===== Version picker =====
+	function renderVersions() {
+		const g = groupById(currentGroupId);
+		const list = document.getElementById("versionList"); list.innerHTML = "";
+		if (!g || !g.versions.length) { list.innerHTML = '<p class="muted">No versions available.</p>'; return; }
+		for (const v of g.versions) {
+			const row = document.createElement("div"); row.className = "verRow";
+			const badge = document.createElement("div"); badge.className = "verBadge"; badge.textContent = "v" + v.version;
+			const info = document.createElement("div"); info.className = "verInfo";
+			const mt = document.createElement("div"); mt.className = "verMeta";
+			mt.textContent = v.parts + " parts" + (v.size ? " · " + formatBytes(v.size) : "") + (v.maintenance ? " · Maintenance" : "");
+			info.appendChild(mt);
+			const btn = document.createElement("button"); btn.className = "btn icon";
+			const j = jobs.find(x => x.id === v.id);
+			const upd = meta ? meta.docUpdates.find(u => u.catalogId === v.id) : null;
+			const added = cards.some(c => c.catalogId === v.id);
+			if (j && j.state === "downloading") { btn.classList.add("danger"); btn.innerHTML = ICON_BTN.pause; btn.title = "Pause"; btn.onclick = () => send({ type: "pauseDownload", id: v.id }); }
+			else if (j && j.state === "paused") { btn.classList.add("accent"); btn.innerHTML = ICON_BTN.resume; btn.title = "Resume"; btn.onclick = () => { send({ type: "startDownload", id: v.id }); openGroup(g.id); }; }
+			else if (j) { btn.innerHTML = ICON_BTN.queued; btn.title = "Queued #" + j.queuePos; btn.disabled = true; }
+			else if (upd) { btn.classList.add("accent"); btn.innerHTML = ICON_BTN.download; btn.title = "Update"; btn.onclick = () => { send({ type: "updateDoc", id: upd.docId }); openGroup(g.id); }; }
+			else if (added) { btn.className = "btn"; btn.textContent = "Added ✓"; btn.disabled = true; }
+			else { btn.classList.add("accent"); btn.innerHTML = ICON_BTN.download; btn.title = "Download"; btn.onclick = () => { send({ type: "startDownload", id: v.id }); openGroup(g.id); }; }
+			row.appendChild(badge); row.appendChild(info); row.appendChild(btn);
+			list.appendChild(row);
+		}
+	}
+
+	// ===== Meta / settings =====
+	function renderMeta() {
+		const ub = document.getElementById("appUpdateBtn"), cb2 = document.getElementById("appUpdateCancelBtn");
+		const downloading = !!(meta && meta.updateProgress >= 0);
+		if (downloading) { ub.classList.remove("hidden"); ub.disabled = true; ub.textContent = "Updating... " + Math.round(meta.updateProgress * 100) + "%"; ub.title = meta.updateStatus || ""; ub.onclick = null; cb2.classList.remove("hidden"); }
+		else if (meta && meta.updateVersion && updateReady) { ub.classList.remove("hidden"); ub.disabled = false; ub.textContent = "⟳ Restart to update"; ub.onclick = () => send({ type: "restartUpdate" }); cb2.classList.add("hidden"); }
+		else if (meta && meta.updateVersion) { ub.classList.remove("hidden"); ub.disabled = false; ub.textContent = "⬆ Update to v" + meta.updateVersion; ub.onclick = () => send({ type: "installUpdate" }); cb2.classList.add("hidden"); }
+		else { ub.classList.add("hidden"); cb2.classList.add("hidden"); }
+		document.getElementById("verText").textContent = "Current version: " + (meta ? meta.version : "?");
+		document.getElementById("installDirText").textContent = "Install folder: " + (meta && meta.installDir ? meta.installDir : "?");
+		document.getElementById("autoInstall").checked = !!(meta && meta.autoInstall);
+		const cb = document.getElementById("checkBtn"); cb.disabled = !!(meta && (meta.checking || meta.updateProgress >= 0)); cb.textContent = meta && meta.checking ? "Checking..." : "Check for updates";
+		const ib = document.getElementById("installNowBtn"); ib.classList.toggle("hidden", !(meta && meta.updateVersion)); ib.disabled = downloading;
+		if (updateReady && meta && meta.updateVersion) { ib.textContent = "⟳ Restart & install"; ib.onclick = () => send({ type: "restartUpdate" }); }
+		else { ib.textContent = "Install update"; ib.onclick = () => send({ type: "installUpdate" }); }
+		document.getElementById("settingsStatus").textContent = !meta ? "" : downloading ? (meta.updateStatus || "Downloading...") : meta.checking ? "Checking for updates..." : meta.updateVersion ? (updateReady ? "Update ready: v" + meta.updateVersion + " — restart to install." : "Update available: v" + meta.updateVersion + (meta.updateBlocked ? " (auto-update diblokir)" : (meta.autoInstall ? " (auto install on)" : ""))) : "You are up to date.";
+	}
+
+	// ===== Pill / toast / dialogs =====
+	function renderPill() {
+		const pill = document.getElementById("pill");
+		const active = jobs.find(j => j.state === "downloading");
+		if (!active || navTop().view === "group") { pill.classList.add("hidden"); return; }
+		const maint = active.progress && active.progress.status === "maintenance";
+		pill.textContent = maint ? "⏳ " + active.name + " · maintenance" : "⬇ " + active.name + " v" + active.version + " · " + jobPercent(active).toFixed(0) + "%";
+		pill.classList.toggle("hidden", !document.getElementById("overlay").classList.contains("hidden"));
+	}
+	function downloadDone(name, error, id, updateMode) {
+		if (error === "paused") homeToast("\"" + name + "\" paused. Partial files are kept for resume.", false);
+		else if (error) homeToast("Download failed: " + error, true);
+		else homeToast(updateMode ? "\"" + name + "\" updated to the latest version." : "\"" + name + "\" downloaded and added to the list.", false);
+	}
+	function askDelete(card) { deleteId = card.id; deleteJobId = null; document.getElementById("diskLabel").classList.remove("hidden"); document.getElementById("deleteText").textContent = "Remove \"" + card.name + (card.version ? " v" + card.version : "") + "\" from the list?"; document.getElementById("deleteDisk").checked = false; document.getElementById("diskWarn").classList.add("hidden"); showPanel("panelDelete"); }
+	function askDeleteJob(j) { deleteJobId = j.id; deleteId = null; document.getElementById("deleteText").textContent = "Delete \"" + j.name + " v" + j.version + "\" download and remove its files from disk?"; document.getElementById("diskLabel").classList.add("hidden"); document.getElementById("diskWarn").classList.remove("hidden"); showPanel("panelDelete"); }
+	function confirmDelete() {
+		if (deleteJobId) { send({ type: "deleteDownload", id: deleteJobId }); deleteJobId = null; closePopup(); return; }
+		if (!deleteId) return;
+		send({ type: "deleteDoc", id: deleteId, disk: document.getElementById("deleteDisk").checked }); deleteId = null; closePopup();
+	}
+	function chooseLocal() { closePopup(); send({ type: "addLocal" }); }
+	function chooseDownload() { closePopup(); openDownloadList(); }
+	function showPanel(id) { document.getElementById("overlay").classList.remove("hidden"); document.querySelectorAll(".panel").forEach(p => p.classList.add("hidden")); document.getElementById(id).classList.remove("hidden"); document.getElementById("pill").classList.add("hidden"); if (id === "panelSettings") renderMeta(); }
+	function closePopup() { document.getElementById("overlay").classList.add("hidden"); document.querySelectorAll(".panel").forEach(p => p.classList.add("hidden")); renderPill(); }
+	function homeBusy(on) { busy = !!on; document.getElementById("busyOverlay").classList.toggle("hidden", !busy); }
+	function homeToast(msg, isError) { const t = document.getElementById("toast"); t.textContent = msg; t.className = isError ? "error" : "ok"; if (toastTimer) clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = "hidden"; }, 5000); }
+	function formatBytes(n) { if (!n || n < 0) return "0 B"; if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB"; if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB"; if (n >= 1024) return (n / 1024).toFixed(1) + " KB"; return n + " B"; }
+	function formatEta(s) { if (s >= 3600) return Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m"; if (s >= 60) return Math.floor(s / 60) + "m " + (s % 60) + "s"; return s + "s"; }
+	document.getElementById("deleteDisk").addEventListener("change", e => document.getElementById("diskWarn").classList.toggle("hidden", !e.target.checked));
+	document.getElementById("autoInstall").addEventListener("change", e => send({ type: "setAutoInstall", value: e.target.checked }));
+	document.getElementById("overlay").addEventListener("mousedown", e => { if (e.target === e.currentTarget) closePopup(); });
+	document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!document.getElementById("overlay").classList.contains("hidden")) closePopup(); else goBack(); } });
+</script>
 </body>
-
 </html>

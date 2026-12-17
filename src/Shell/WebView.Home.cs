@@ -77,10 +77,10 @@ internal sealed partial class WebView {
 		ScanIncompleteDownloads();
 		RefreshDocsUpdates();
 		string cardsJson = BuildCardsJson();
-		string catalogJson = JsonSerializer.Serialize(DownloadCatalog.Entries, AppJsonContext.Default.ListDownloadCatalogEntry);
+		string groupsJson = JsonSerializer.Serialize(DownloadCatalog.BuildGroups(), AppJsonContext.Default.ListCatalogGroup);
 		string jobsJson = BuildJobsJson();
 		string metaJson = BuildMetaJson();
-		await viewerWeb!.ExecuteScriptAsync($"initHome({cardsJson}, {catalogJson}, {jobsJson}, {metaJson});");
+		await viewerWeb!.ExecuteScriptAsync($"initHome({cardsJson}, {groupsJson}, {jobsJson}, {metaJson});");
 		homePageReady = true;
 		await DeliverHomeToastAsync();
 		await PushJobsAsync();
@@ -88,14 +88,23 @@ internal sealed partial class WebView {
 	}
 
 	string BuildCardsJson() {
-		var cards = new List<HomeCard> { new HomeCard("add", "Add Docs", "add", true, "internal", false, null, false) };
+		var cards = new List<HomeCard> {
+			new HomeCard("add", "Add Docs", "add", true, "internal", false, null, false, null, null, null)
+		};
 		foreach (DocEntry entry in DocsRegistry.GetAll()) {
 			bool missing = entry.IsArchive
 				? !DocsRegistry.HasArchive(entry.ArchiveDir ?? entry.Root)
 				: !Directory.Exists(Path.Combine(entry.Root, "mhtml"));
 			bool hasUpdate = docUpdates.Any(u => u.DocId.Equals(entry.Id, StringComparison.Ordinal));
+			string? groupId = null, icon = null;
+			if (entry.CatalogId != null) {
+				var r = DownloadCatalog.ResolveTag(entry.CatalogId);
+				groupId = r?.GroupId;
+				if (groupId != null) icon = DownloadCatalog.ReadGroupIconDataUri(groupId);
+			}
 			cards.Add(new HomeCard(entry.Id, entry.Name, entry.IsArchive ? "archive" : "folder",
-				entry.IsInternal, entry.Source, missing, entry.CatalogId, hasUpdate));
+				entry.IsInternal, entry.Source, missing, entry.CatalogId, hasUpdate,
+				string.IsNullOrEmpty(entry.Version) ? null : entry.Version, icon, groupId));
 		}
 		return JsonSerializer.Serialize(cards, AppJsonContext.Default.ListHomeCard);
 	}
@@ -186,10 +195,10 @@ internal sealed partial class WebView {
 			return;
 		}
 		DocEntry? registered = State.Current.Docs.FirstOrDefault(d => string.Equals(d.CatalogId, entry.Id, StringComparison.OrdinalIgnoreCase));
-		if (registered != null && !updateMode) { await HomeError("\"" + entry.Name + "\" is already in the list."); return; }
+		if (registered != null && !updateMode) { await HomeError("\"" + entry.Name + " " + entry.Version + "\" is already in the list."); return; }
 		downloadJobs[entry.Id] = new DownloadJob {
 			Entry = entry,
-			Root = registered?.Root ?? Path.Combine(DocsRegistry.DownloadRoot, entry.Name),
+			Root = registered?.Root ?? DocsRegistry.DownloadVersionDir(entry.GroupId, entry.Version),
 			UpdateMode = updateMode
 		};
 		downloadQueue.Add(entry.Id);
@@ -311,28 +320,29 @@ internal sealed partial class WebView {
 	}
 
 	/// <summary>State privat ikut terhapus saat uninstall; arsip lengkap di shared storage
-	/// didaftarkan ulang dari data.json-nya supaya card-nya muncul lagi (tanpa katalog/network).</summary>
+	/// didaftarkan ulang dari data.json-nya supaya card-nya muncul lagi (tanpa katalog/network).
+	/// Daftarkan ulang download selesai dari layout baru download/&lt;grup&gt;/&lt;versi&gt;/.</summary>
 	void ReRegisterCompletedDownloads() {
 		string root = DocsRegistry.DownloadRoot;
 		if (!Directory.Exists(root)) return;
-		foreach (string dir in Directory.EnumerateDirectories(root)) {
-			DocsManifest? manifest = DocsManifestStore.Load(dir);
-			if (manifest is not { Complete: true, Parts.Count: > 0 }) continue;
-			if (!manifest.Parts.All(p => File.Exists(Path.Combine(dir, p.Name)))) continue;
-			string full = Path.GetFullPath(dir);
-			if (State.Current.Docs.Any(d =>
-				Path.GetFullPath(d.Root).Equals(full, StringComparison.OrdinalIgnoreCase) ||
-				(!string.IsNullOrEmpty(manifest.CatalogId) &&
-				 string.Equals(d.CatalogId, manifest.CatalogId, StringComparison.OrdinalIgnoreCase)))) continue;
-			DocsRegistry.AddUser(new DocEntry {
-				Id = "user:" + Guid.NewGuid().ToString("N"),
-				Name = manifest.Name,
-				Root = full,
-				ArchiveDir = full,
-				IsArchive = true,
-				Source = "download",
-				CatalogId = manifest.CatalogId
-			});
+		foreach (string groupDir in Directory.EnumerateDirectories(root)) {
+			foreach (string dir in Directory.EnumerateDirectories(groupDir)) {
+				DocsManifest? manifest = DocsManifestStore.Load(dir);
+				if (manifest is not { Complete: true, Parts.Count: > 0 }) continue;
+				if (!manifest.Parts.All(p => File.Exists(Path.Combine(dir, p.Name)))) continue;
+				string full = Path.GetFullPath(dir);
+				if (State.Current.Docs.Any(d =>
+					Path.GetFullPath(d.Root).Equals(full, StringComparison.OrdinalIgnoreCase) ||
+					(!string.IsNullOrEmpty(manifest.CatalogId) &&
+					 string.Equals(d.CatalogId, manifest.CatalogId, StringComparison.OrdinalIgnoreCase)))) continue;
+				var r = DownloadCatalog.ResolveTag(manifest.CatalogId);
+				DocsRegistry.AddUser(new DocEntry {
+					Id = "user:" + Guid.NewGuid().ToString("N"),
+					Name = manifest.Name, Root = full, ArchiveDir = full,
+					IsArchive = true, Source = "download", CatalogId = manifest.CatalogId,
+					Version = r?.Version ?? string.Empty
+				});
+			}
 		}
 	}
 
@@ -340,8 +350,7 @@ internal sealed partial class WebView {
 		try {
 			string full = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
 			string dlRoot = Path.GetFullPath(DocsRegistry.DownloadRoot).TrimEnd(Path.DirectorySeparatorChar);
-			string parent = Path.GetFullPath(Path.GetDirectoryName(full) ?? string.Empty);
-			if (!parent.Equals(dlRoot, StringComparison.OrdinalIgnoreCase)) return;
+			if (!IsPathInsideRoot(full, dlRoot) || full.Equals(dlRoot, StringComparison.OrdinalIgnoreCase)) return;
 			if (!Directory.Exists(full)) return;
 			if (partialsOnly) { foreach (string f in Directory.EnumerateFiles(full, "*.partial")) File.Delete(f); }
 			else DeleteDirectoryRecursive(full);
@@ -357,7 +366,7 @@ internal sealed partial class WebView {
 		foreach (DownloadCatalogEntry entry in DownloadCatalog.Entries) {
 			if (downloadJobs.ContainsKey(entry.Id)) continue;
 			if (State.Current.Docs.Any(d => string.Equals(d.CatalogId, entry.Id, StringComparison.OrdinalIgnoreCase))) continue;
-			string dir = Path.Combine(root, entry.Name);
+			string dir = DocsRegistry.DownloadVersionDir(entry.GroupId, entry.Version);
 			if (!Directory.Exists(dir)) continue;
 			bool complete = DocsManifestStore.Load(dir) is { Complete: true } &&
 				entry.Parts.All(p => File.Exists(Path.Combine(dir, p.Url.Split('/').Last())));
@@ -369,8 +378,7 @@ internal sealed partial class WebView {
 				string final = Path.Combine(dir, name);
 				long d = File.Exists(final) ? new FileInfo(final).Length
 					: File.Exists(final + ".partial") ? new FileInfo(final + ".partial").Length : 0;
-				done += d;
-				total += p.Size > 0 ? p.Size : d;
+				done += d; total += p.Size > 0 ? p.Size : d;
 				parts.Add(new DownloadPartProgress(name, p.Size, d, File.Exists(final) ? "done" : "pending"));
 			}
 			downloadJobs[entry.Id] = new DownloadJob {
@@ -393,7 +401,8 @@ internal sealed partial class WebView {
 		var list = new List<DownloadJobInfo>();
 		foreach (DownloadJob job in downloadJobs.Values) {
 			int pos = downloadQueue.IndexOf(job.Entry.Id);
-			list.Add(new DownloadJobInfo(job.Entry.Id, job.Entry.Name, job.State, pos + 1, job.Message, job.Progress));
+			list.Add(new DownloadJobInfo(job.Entry.Id, job.Entry.Name, job.State, pos + 1, job.Message, job.Progress,
+				job.Entry.GroupId, job.Entry.Version));
 		}
 		return JsonSerializer.Serialize(list, AppJsonContext.Default.ListDownloadJobInfo);
 	}

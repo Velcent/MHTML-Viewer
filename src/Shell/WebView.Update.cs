@@ -99,7 +99,7 @@ internal sealed partial class WebView {
 
 	async Task PushCatalogAsync() {
 		if (!isHomeVisible || viewerWeb == null || !homePageReady) return;
-		string json = JsonSerializer.Serialize(DownloadCatalog.Entries, AppJsonContext.Default.ListDownloadCatalogEntry);
+		string json = JsonSerializer.Serialize(DownloadCatalog.BuildGroups(), AppJsonContext.Default.ListCatalogGroup);
 		try { await viewerWeb.ExecuteScriptAsync($"updateCatalog({json});"); } catch { }
 	}
 

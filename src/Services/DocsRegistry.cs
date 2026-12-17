@@ -102,4 +102,76 @@ internal static class DocsRegistry {
 		if (Directory.Exists(Path.Combine(folder, "mhtml"))) return true;
 		return false;
 	}
+
+	// ===== Struktur folder download: download/<GroupId>/<versi>/ + ikon di folder grup =====
+	public static string DownloadGroupDir(string groupId) => Path.Combine(DownloadRoot, groupId);
+	public static string DownloadVersionDir(string groupId, string version) => Path.Combine(DownloadGroupDir(groupId), version);
+
+	/// <summary>
+	/// Migrasi struktur lama "download/&lt;Nama Spasi&gt;" -&gt; "download/&lt;GroupId&gt;/&lt;versi&gt;/".
+	/// Berlaku untuk yang sudah selesai maupun belum (partial). Path di state.json ikut diperbarui.
+	/// Resolusi grup/versi dari catalogId di data.json (pola statis, jadi jalan walau offline).
+	/// </summary>
+	public static void MigrateDownloadLayout() {
+		string root = DownloadRoot;
+		if (!Directory.Exists(root)) return;
+		var groupIds = new HashSet<string>(DownloadCatalog.GroupDefs.Select(d => d.Id), StringComparer.OrdinalIgnoreCase);
+		foreach (string dir in Directory.EnumerateDirectories(root).ToList()) {
+			try {
+				string name = Path.GetFileName(dir);
+				if (groupIds.Contains(name)) continue; // sudah folder grup (layout baru)
+
+				string? tag = DocsManifestStore.Load(dir)?.CatalogId;
+				string? groupId = null, version = null;
+				if (!string.IsNullOrEmpty(tag)) {
+					var r = DownloadCatalog.ResolveTag(tag);
+					if (r != null) { groupId = r.Value.GroupId; version = r.Value.Version; }
+				}
+				if (groupId == null) {
+					// Fallback nama folder lama (tag dengan '-' jadi spasi) vs katalog ter-cache.
+					var entry = DownloadCatalog.Entries.FirstOrDefault(e =>
+						e.Id.Replace('-', ' ').Equals(name, StringComparison.OrdinalIgnoreCase));
+					if (entry != null) { groupId = entry.GroupId; version = entry.Version; }
+				}
+				if (groupId == null || string.IsNullOrEmpty(version)) continue;
+
+				string target = DownloadVersionDir(groupId, version);
+				if (Path.GetFullPath(dir).Equals(Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)) continue;
+				Directory.CreateDirectory(DownloadGroupDir(groupId));
+				if (Directory.Exists(target)) {
+					foreach (string f in Directory.EnumerateFiles(dir).ToList()) {
+						string dest = Path.Combine(target, Path.GetFileName(f));
+						if (File.Exists(dest)) File.Delete(dest);
+						File.Move(f, dest);
+					}
+					try { Directory.Delete(dir, true); } catch { }
+				} else {
+					Directory.Move(dir, target);
+				}
+				RemapStatePaths(dir, target);
+			} catch { /* best-effort per folder */ }
+		}
+	}
+
+	static void RemapStatePaths(string oldDir, string newDir) {
+		string oldFull = Path.GetFullPath(oldDir), newFull = Path.GetFullPath(newDir);
+		bool changed = false;
+		foreach (DocEntry d in State.Current.Docs) {
+			if (Path.GetFullPath(d.Root).Equals(oldFull, StringComparison.OrdinalIgnoreCase)) { d.Root = newFull; changed = true; }
+			if (d.ArchiveDir != null && Path.GetFullPath(d.ArchiveDir).Equals(oldFull, StringComparison.OrdinalIgnoreCase)) { d.ArchiveDir = newFull; changed = true; }
+			if (string.IsNullOrEmpty(d.Version) && !string.IsNullOrEmpty(d.CatalogId)) {
+				var r = DownloadCatalog.ResolveTag(d.CatalogId);
+				if (r != null) { d.Version = r.Value.Version; changed = true; }
+			}
+		}
+		foreach (string key in State.Current.LastFiles.Keys.ToList()) {
+			if (key.Equals(oldFull.ToLowerInvariant(), StringComparison.Ordinal)) {
+				string v = State.Current.LastFiles[key];
+				State.Current.LastFiles.Remove(key);
+				State.Current.LastFiles[newFull.ToLowerInvariant()] = v;
+				changed = true;
+			}
+		}
+		if (changed) State.Save(State.Current);
+	}
 }

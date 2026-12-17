@@ -14,4 +14,5 @@ internal sealed class DocEntry {
 	/// <summary>internal | local | download</summary>
 	[JsonPropertyName("source")] public string Source { get; set; } = "local";
 	[JsonPropertyName("catalogId")] public string? CatalogId { get; set; }
+	[JsonPropertyName("version")] public string Version { get; set; } = string.Empty;
 }

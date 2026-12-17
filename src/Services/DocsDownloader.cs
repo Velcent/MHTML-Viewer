@@ -162,7 +162,8 @@ internal sealed class DocsDownloader {
 			ArchiveDir = dataDir,
 			IsArchive = true,
 			Source = "download",
-			CatalogId = entry.Id
+			CatalogId = entry.Id,
+			Version = entry.Version
 		};
 	}
 

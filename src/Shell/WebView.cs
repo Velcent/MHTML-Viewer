@@ -91,6 +91,7 @@ internal sealed partial class WebView : IDisposable {
 		workspaceRoot = homeRoot;
 		baseRoot = Path.Combine(workspaceRoot, "mhtml");
 		DownloadCatalog.LoadCache();
+		DocsRegistry.MigrateDownloadLayout();
 		await ShowHomeAsync();
 		RefreshDocsUpdates();
 		_ = CheckForUpdatesAsync(manual: false);
