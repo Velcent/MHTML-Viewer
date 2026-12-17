@@ -3,8 +3,9 @@ using System.Reflection;
 using System.Text.Json;
 
 /// <summary>
-/// App self-update (GitHub releases/latest → MSI di Windows / APK di Android), settings,
-/// dan deteksi update koleksi via data.json vs sha256 katalog. Logika HEAD, satu sumber.
+/// App self-update (manifest.json release GitHub via URL → MSI di Windows / APK di
+/// Android), settings, dan deteksi update koleksi via data.json vs hash manifest.json.
+/// Logika HEAD, satu sumber.
 /// </summary>
 internal sealed partial class WebView {
 	AppUpdateInfo? appUpdate;
@@ -89,7 +90,7 @@ internal sealed partial class WebView {
 				await PushMetaAsync();
 				if (manual) await HomeToast("Download list refreshed.", false);
 			} else if (manual) {
-				await HomeError("Failed to refresh the download list (offline or API error).");
+				await HomeError("Failed to refresh the download list (offline or GitHub error).");
 			}
 		} catch (Exception ex) {
 			if (manual) await HomeError("Failed to refresh the download list: " + ex.Message);

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-/// <summary>Per-part checksum entry inside data.json.</summary>
+/// <summary>Entri checksum per-part di dalam data.json maupun manifest.json.</summary>
 internal sealed class DocsManifestPart {
 	[JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
 	[JsonPropertyName("size")] public long Size { get; set; }
@@ -9,18 +9,25 @@ internal sealed class DocsManifestPart {
 }
 
 /// <summary>
-/// data.json written next to the downloaded data.7z(.001) parts.
-/// Written twice: a baseline (complete:false, expected catalog hashes) BEFORE the first byte
-/// downloads, and the final version (complete:true, measured hashes) after every part verifies.
-/// Update detection compares each catalog part hash with these: an update exists only when
-/// ALL of them differ. A baseline is never trusted as a source of verified file hashes.
+/// manifest.json yang di-upload manual ke SETIAP release GitHub (app & data).
+/// Satu-satunya sumber size + SHA-256 untuk semua download & update — diambil lewat
+/// URL download.
+/// </summary>
+internal sealed class ReleaseManifest {
+	[JsonPropertyName("parts")] public List<DocsManifestPart> Parts { get; set; } = new();
+}
+
+/// <summary>
+/// data.json yang ditulis di sebelah part data.7z(.001) hasil download.
+/// Ditulis dua kali: baseline (complete:false, hash harapan dari manifest.json) SEBELUM
+/// byte pertama, lalu final (complete:true, hash terukur) setelah semua part terverifikasi.
+/// Deteksi update membandingkan hash manifest.json rilis dengan ini: update ada hanya
+/// kalau SEMUA hash beda. Baseline tidak pernah dipercaya sebagai sumber hash terverifikasi.
 /// </summary>
 internal sealed class DocsManifest {
 	[JsonPropertyName("catalogId")] public string CatalogId { get; set; } = string.Empty;
 	[JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
 	[JsonPropertyName("updatedAtUtc")] public string UpdatedAtUtc { get; set; } = string.Empty;
-	/// <summary>false = baseline/in-progress; true = all parts downloaded and verified.
-	/// Default true so data.json written by older versions stays valid.</summary>
 	[JsonPropertyName("complete")] public bool Complete { get; set; } = true;
 	[JsonPropertyName("parts")] public List<DocsManifestPart> Parts { get; set; } = new();
 }

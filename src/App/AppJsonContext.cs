@@ -16,5 +16,6 @@ using System.Text.Json.Serialization;
 [JsonSerializable(typeof(List<DownloadJobInfo>))]
 [JsonSerializable(typeof(HomeMeta))]
 [JsonSerializable(typeof(DocsManifest))]
+[JsonSerializable(typeof(ReleaseManifest))]
 internal sealed partial class AppJsonContext : JsonSerializerContext {
 }
