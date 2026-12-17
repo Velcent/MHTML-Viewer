@@ -39,8 +39,24 @@
 	.cardDelete:hover { background: #e5484d; color: #fff; }
 	/* list grup nesting */
 	#groupList, #versionList { display: flex; flex-direction: column; }
-	.gRow { display: flex; align-items: center; gap: 14px; padding: 12px 6px; border-bottom: 1px solid #2c2c34; }
-	.gRow.child { margin-left: 34px; }
+	#listToolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+	#searchWrap { flex: 1; display: flex; align-items: center; gap: 8px; background: #232329; border: 1px solid #303038; border-radius: 8px; padding: 0 12px; height: 36px; }
+	#searchWrap svg { width: 16px; height: 16px; color: #9a9aa5; flex: 0 0 16px; }
+	#searchInput { flex: 1; background: transparent; border: none; outline: none; color: #e8e8ec; font-size: 13px; font-family: Segoe UI; }
+	#searchInput::placeholder { color: #6c6c76; }
+	#sortWrap { position: relative; }
+	#sortBtn.active { border-color: #2b6d99; color: #bfe3ff; }
+	#sortMenu { position: absolute; top: 40px; right: 0; background: #232329; border: 1px solid #3a3a44; border-radius: 8px; overflow: hidden; z-index: 60; min-width: 150px; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+	.sortOpt { padding: 9px 14px; font-size: 13px; color: #ddd; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+	.sortOpt:hover { background: #26262e; }
+	.sortOpt.active { color: #bfe3ff; }
+	.sortOpt.active::after { content: "\2713"; color: #4cafef; }
+	.gRow { display: flex; align-items: center; gap: 10px; padding: 12px 6px; border-bottom: 1px solid #2c2c34; }
+	.chev { width: 26px; height: 26px; flex: 0 0 26px; border: none; background: transparent; color: #9a9aa5; cursor: pointer; display: flex; align-items: center; justify-content: center; border-radius: 6px; }
+	.chev:hover { background: #2a2a30; color: #e8e8ec; }
+	.chev svg { width: 16px; height: 16px; transition: transform .18s ease; }
+	.chev.open svg { transform: rotate(90deg); }
+	.chevSpacer { width: 26px; flex: 0 0 26px; }
 	.gIcon { width: 40px; height: 40px; flex: 0 0 40px; display: flex; align-items: center; justify-content: center; color: #4cafef; }
 	.gIcon img { width: 38px; height: 38px; object-fit: contain; }
 	.gIcon svg { width: 34px; height: 34px; }
@@ -126,7 +142,25 @@
 		</div>
 
 		<div id="viewHome" class="view"><div id="cards"></div></div>
-		<div id="viewList" class="view hidden"><div id="groupList"></div></div>
+		<div id="viewList" class="view hidden">
+			<div id="listToolbar">
+				<div id="searchWrap">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+					<input id="searchInput" type="text" placeholder="Search docs..." autocomplete="off">
+				</div>
+				<div id="sortWrap">
+					<button id="sortBtn" class="btn icon" title="Sort">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5h10M11 9h7M11 13h4"/><path d="M3 17l3 3 3-3M6 18V4"/></svg>
+					</button>
+					<div id="sortMenu" class="hidden">
+						<div class="sortOpt" data-mode="none">None</div>
+						<div class="sortOpt" data-mode="asc">Ascending</div>
+						<div class="sortOpt" data-mode="desc">Descending</div>
+					</div>
+				</div>
+			</div>
+			<div id="groupList"></div>
+		</div>
 		<div id="viewGroup" class="view hidden">
 			<div id="groupJobs"></div>
 			<div id="groupEmpty" class="hidden">
@@ -183,6 +217,9 @@
 	let deleteId = null, deleteJobId = null, toastTimer = null;
 	let nav = [{ view: "home" }];
 	let currentGroupId = null;
+	let searchTerm = "";
+	let sortMode = "none";
+	const expandedGroups = new Set();
 
 	const ICONS = {
 		add: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="19"/><path d="M24 15v18M15 24h18"/></svg>`,
@@ -312,28 +349,74 @@
 	}
 
 	// ===== Download Docs list (nesting) =====
+	function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+	function sortGroups(arr) {
+		const a = arr.slice();
+		if (sortMode === "asc") a.sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true, sensitivity: "base" }));
+		else if (sortMode === "desc") a.sort((x, y) => y.name.localeCompare(x.name, undefined, { numeric: true, sensitivity: "base" }));
+		return a;
+	}
+	function groupMatches(g, term) { return g.name.toLowerCase().includes(term); }
+	function subtreeMatches(g, term) {
+		if (groupMatches(g, term)) return true;
+		return g.children.some(c => subtreeMatches(c, term));
+	}
+	function toggleGroup(id) {
+		if (expandedGroups.has(id)) expandedGroups.delete(id); else expandedGroups.add(id);
+		renderGroups();
+	}
+
 	function renderGroups() {
-		const list = document.getElementById("groupList"); list.innerHTML = "";
-		if (!groups.length) { list.innerHTML = '<p class="muted">No downloads configured.</p>'; return; }
-		const addRow = (g, isChild) => {
-			const row = document.createElement("div"); row.className = "gRow" + (isChild ? " child" : "");
-			const ic = document.createElement("div"); ic.className = "gIcon"; ic.innerHTML = iconImg(g.icon, ICONS.download);
-			const info = document.createElement("div"); info.className = "gInfo";
-			const nm = document.createElement("div"); nm.className = "gName"; nm.textContent = g.name;
-			const mt = document.createElement("div"); mt.className = "gMeta";
-			const total = g.versions.reduce((s, v) => s + (v.size || 0), 0);
-			const active = groupJobs(g.id).find(j => j.state === "downloading");
-			mt.textContent = g.versions.length + " version" + (g.versions.length > 1 ? "s" : "") + (total ? " · " + formatBytes(total) : "")
-				+ (active ? " · Downloading…" : "") + (g.children.length ? " · " + g.children.length + " sub-collection" + (g.children.length > 1 ? "s" : "") : "");
-			info.appendChild(nm); info.appendChild(mt);
-			info.onclick = () => openGroup(g.id);
-			const btn = document.createElement("button"); btn.className = "btn icon accent"; btn.innerHTML = ICON_BTN.download; btn.title = "Download";
-			btn.onclick = e => { e.stopPropagation(); openVersions(g.id); };
-			row.appendChild(ic); row.appendChild(info); row.appendChild(btn);
-			list.appendChild(row);
-			for (const c of g.children) addRow(c, true);
-		};
-		for (const g of groups) addRow(g, false);
+		const wrap = document.getElementById("groupList");
+		wrap.innerHTML = "";
+		if (!groups.length) { wrap.innerHTML = '<p class="muted">No downloads configured.</p>'; return; }
+		const term = searchTerm.trim().toLowerCase();
+		for (const g of sortGroups(groups)) renderGroupRow(g, wrap, 0, term);
+		if (!wrap.children.length) wrap.innerHTML = '<p class="muted">No results for "' + escapeHtml(searchTerm.trim()) + '".</p>';
+	}
+
+	function renderGroupRow(g, wrap, depth, term) {
+		const searching = term.length > 0;
+		if (searching && !subtreeMatches(g, term)) return;
+		const hasChildren = g.children.length > 0;
+		const isExpanded = searching ? true : expandedGroups.has(g.id);
+
+		const row = document.createElement("div");
+		row.className = "gRow";
+		row.style.marginLeft = (depth * 26) + "px";
+
+		if (hasChildren) {
+			const chev = document.createElement("button");
+			chev.className = "chev" + (isExpanded ? " open" : "");
+			chev.title = isExpanded ? "Collapse" : "Expand";
+			chev.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
+			chev.onclick = e => { e.stopPropagation(); toggleGroup(g.id); };
+			row.appendChild(chev);
+		} else {
+			const sp = document.createElement("div"); sp.className = "chevSpacer"; row.appendChild(sp);
+		}
+
+		const ic = document.createElement("div"); ic.className = "gIcon"; ic.innerHTML = iconImg(g.icon, ICONS.download);
+		const info = document.createElement("div"); info.className = "gInfo";
+		const nm = document.createElement("div"); nm.className = "gName"; nm.textContent = g.name;
+		const mt = document.createElement("div"); mt.className = "gMeta";
+		const total = g.versions.reduce((s, v) => s + (v.size || 0), 0);
+		const active = groupJobs(g.id).find(j => j.state === "downloading");
+		mt.textContent = g.versions.length + " version" + (g.versions.length > 1 ? "s" : "") + (total ? " · " + formatBytes(total) : "")
+			+ (active ? " · Downloading…" : "") + (g.children.length ? " · " + g.children.length + " sub-collection" + (g.children.length > 1 ? "s" : "") : "");
+		info.appendChild(nm); info.appendChild(mt);
+		info.onclick = () => openGroup(g.id);
+
+		const btn = document.createElement("button"); btn.className = "btn icon accent"; btn.innerHTML = ICON_BTN.download; btn.title = "Download";
+		btn.onclick = e => { e.stopPropagation(); openVersions(g.id); };
+
+		row.appendChild(ic); row.appendChild(info); row.appendChild(btn);
+		wrap.appendChild(row);
+
+		if (hasChildren && isExpanded) {
+			for (const c of sortGroups(g.children)) renderGroupRow(c, wrap, depth + 1, term);
+		}
 	}
 
 	// ===== Group process page =====
@@ -486,7 +569,33 @@
 	document.getElementById("deleteDisk").addEventListener("change", e => document.getElementById("diskWarn").classList.toggle("hidden", !e.target.checked));
 	document.getElementById("autoInstall").addEventListener("change", e => send({ type: "setAutoInstall", value: e.target.checked }));
 	document.getElementById("overlay").addEventListener("mousedown", e => { if (e.target === e.currentTarget) closePopup(); });
-	document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!document.getElementById("overlay").classList.contains("hidden")) closePopup(); else goBack(); } });
+	document.getElementById("searchInput").addEventListener("input", e => { searchTerm = e.target.value; renderGroups(); });
+
+	const sortBtn = document.getElementById("sortBtn");
+	const sortMenu = document.getElementById("sortMenu");
+	function markSortActive() {
+		sortBtn.classList.toggle("active", sortMode !== "none");
+		sortMenu.querySelectorAll(".sortOpt").forEach(o => o.classList.toggle("active", o.dataset.mode === sortMode));
+	}
+	sortBtn.addEventListener("click", e => { e.stopPropagation(); sortMenu.classList.toggle("hidden"); markSortActive(); });
+	sortMenu.querySelectorAll(".sortOpt").forEach(opt => {
+		opt.addEventListener("click", e => {
+			e.stopPropagation();
+			sortMode = opt.dataset.mode;
+			sortMenu.classList.add("hidden");
+			markSortActive();
+			renderGroups();
+		});
+	});
+	document.addEventListener("click", () => { sortMenu.classList.add("hidden"); });
+	document.addEventListener("keydown", e => {
+		if (e.key !== "Escape") return;
+		if (!document.getElementById("overlay").classList.contains("hidden")) { closePopup(); return; }
+		if (!sortMenu.classList.contains("hidden")) { sortMenu.classList.add("hidden"); return; }
+		const si = document.getElementById("searchInput");
+		if (document.activeElement === si) { si.value = ""; searchTerm = ""; renderGroups(); si.blur(); return; }
+		goBack();
+	});
 </script>
 </body>
 </html>
