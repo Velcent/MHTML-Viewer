@@ -79,6 +79,7 @@ internal sealed partial class WebView : IDisposable {
 
 		titleWeb!.NavigateToString(EmbeddedResourceLoader.LoadText(TitleBarRes));
 		await SetIcon(AppIconUri);
+		await PushTitleThemeAsync();
 
 #if ANDROID
 		// Grant storage + notification TEPAT sebelum homepage load (title bar sudah tampil).
@@ -209,9 +210,11 @@ internal sealed partial class WebView : IDisposable {
 		string titleJson = JsonSerializer.Serialize(FixTitleArrows(title), AppJsonContext.Default.String);
 		await titleWeb!.ExecuteScriptAsync($"setTitle({titleJson}, {isAnimate.ToString().ToLowerInvariant()})");
 	}
-
-	/// <summary>Semua sumber title (GetTitle.js, GetTitleLoop, BuildTitle) lewat sini.
-	/// Glyph ⮞/⮟ tidak ada di font Android -> ganti SVG separator yang sama dengan BuildTitle.</summary>
+	async Task PushTitleThemeAsync() {
+		if (titleWeb == null) return;
+		string json = JsonSerializer.Serialize(State.Current.Theme, AppJsonContext.Default.String);
+		try { await titleWeb.ExecuteScriptAsync($"setTheme({json});"); } catch { }
+	}
 	static string FixTitleArrows(string html) => html.Replace("\u2b9e", TitleSepSvg).Replace("\u2b9f", TitleSepSvg);
 
 	async Task UpdateJsTitle(bool animate = true) {
@@ -488,6 +491,10 @@ internal sealed partial class WebView : IDisposable {
 		using var doc = JsonDocument.Parse(json);
 		JsonElement msg = doc.RootElement;
 		switch (msg.GetProperty("type").GetString() ?? "") {
+			case "titleReady":
+				await PushTitleThemeAsync();
+				await SetIcon(activeCollection != null ? CollectionIconUri(activeCollection) : AppIconUri);
+				break;
 			case "home": await ShowHomeAsync(); break;
 			case "zoomIn": StepZoom(+1); break;
 			case "zoomOut": StepZoom(-1); break;

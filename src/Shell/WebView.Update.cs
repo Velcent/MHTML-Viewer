@@ -94,6 +94,7 @@ internal sealed partial class WebView {
 				State.Current.Theme = t is "light" or "dark" ? t : "system";
 				State.Save(State.Current);
 				await PushMetaAsync();
+				await PushTitleThemeAsync();
 				break;
 			}
 		}
