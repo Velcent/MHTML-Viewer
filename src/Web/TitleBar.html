@@ -5,6 +5,19 @@
 <head>
 	<meta charset="utf-8" />
 	<style>
+		/* Tema: default dark, light override — sinkron dengan palet HomePage. */
+		:root {
+			--bg: #1e1e1e; --text: #fff;
+			--hover: #333; --surface: #2d2d30; --border: #3f3f46;
+			--link-hover: rgba(255, 255, 255, .1); --spinner-track: rgba(255, 255, 255, .2);
+		}
+
+		:root[data-theme="light"] {
+			--bg: #f2f4f8; --text: #1d2129;
+			--hover: #e3e7ee; --surface: #ffffff; --border: #c3c9d4;
+			--link-hover: rgba(0, 0, 0, .08); --spinner-track: rgba(0, 0, 0, .15);
+		}
+
 		* {
 			box-sizing: border-box;
 		}
@@ -19,8 +32,8 @@
 			border: 0;
 			height: 100%;
 			font-family: Segoe UI;
-			background: #1e1e1e;
-			color: white;
+			background: var(--bg);
+			color: var(--text);
 			user-select: none;
 			overflow: hidden;
 		}
@@ -63,10 +76,10 @@
 			justify-content: center;
 			cursor: pointer;
 			border-radius: 4px;
-			color: white;
+			color: var(--text);
 		}
 
-		.tbtn:hover { background: #333; }
+		.tbtn:hover { background: var(--hover); }
 		.tbtn svg { width: 16px; height: 16px; display: block; }
 
 		/* Label persen zoom; klik = reset ke 100%. */
@@ -79,8 +92,8 @@
 			font-size: 11px;
 			line-height: 1;
 			white-space: nowrap;
-			background: #2d2d30;
-			border: 1px solid #3f3f46;
+			background: var(--surface);
+			border: 1px solid var(--border);
 			border-radius: 10px;
 			opacity: 0;
 			pointer-events: none;
@@ -168,13 +181,14 @@
 		}
 
 		.btn:hover {
-			background: #333;
+			background: var(--hover);
 		}
 
 		.btn svg { width: 16px; height: 16px; display: block; }
 
 		.close:hover {
 			background: #e81123;
+			color: #fff;
 		}
 
 		.loading {
@@ -202,8 +216,8 @@
 		.spinner {
 			width: 14px;
 			height: 14px;
-			border: 2px solid rgba(255, 255, 255, 0.2);
-			border-top: 2px solid white;
+			border: 2px solid var(--spinner-track);
+			border-top: 2px solid var(--text);
 			border-radius: 50%;
 			animation: spin 0.8s linear infinite;
 			flex: 0 0 auto;
@@ -238,7 +252,7 @@
 		}
 
 		[data-link]:hover {
-			background-color: rgba(255, 255, 255, 0.1);
+			background-color: var(--link-hover);
 		}
 	</style>
 </head>
@@ -294,6 +308,20 @@
 		let last = titleEl.getBoundingClientRect();
 		let titleTimeout = null;
 		let currentTitle;
+
+		// ===== Tema: system/light/dark =====
+		let themeMode = "system";
+		const themeMq = window.matchMedia("(prefers-color-scheme: light)");
+		function applyTheme() {
+			const light = themeMode === "light" || (themeMode === "system" && themeMq.matches);
+			document.documentElement.setAttribute("data-theme", light ? "light" : "dark");
+		}
+		function setTheme(mode) {
+			themeMode = (mode === "light" || mode === "dark") ? mode : "system";
+			applyTheme();
+		}
+		themeMq.addEventListener("change", () => { if (themeMode === "system") applyTheme(); });
+		applyTheme();
 
 		function goHome() {
 			host.postMessage({ type: "home" });
@@ -440,6 +468,8 @@
 			}
 			lastClick = now;
 		});
+
+		host.postMessage({ type: "titleReady" });
 	</script>
 
 </body>

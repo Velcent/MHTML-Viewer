@@ -215,6 +215,11 @@ internal sealed partial class WebView : IDisposable {
 		string json = JsonSerializer.Serialize(State.Current.Theme, AppJsonContext.Default.String);
 		try { await titleWeb.ExecuteScriptAsync($"setTheme({json});"); } catch { }
 	}
+	async Task PushSidebarThemeAsync() {
+		if (navWeb == null) return;
+		string json = JsonSerializer.Serialize(State.Current.Theme, AppJsonContext.Default.String);
+		try { await navWeb.ExecuteScriptAsync($"setTheme({json});"); } catch { }
+	}
 	static string FixTitleArrows(string html) => html.Replace("\u2b9e", TitleSepSvg).Replace("\u2b9f", TitleSepSvg);
 
 	async Task UpdateJsTitle(bool animate = true) {

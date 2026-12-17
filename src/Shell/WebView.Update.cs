@@ -95,6 +95,7 @@ internal sealed partial class WebView {
 				State.Save(State.Current);
 				await PushMetaAsync();
 				await PushTitleThemeAsync();
+				await PushSidebarThemeAsync();
 				break;
 			}
 		}

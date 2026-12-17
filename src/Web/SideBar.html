@@ -5,17 +5,41 @@
 <head>
 	<meta charset="utf-8">
 	<style>
+		:root {
+			--bg: #1e1e22; --surface: #18181c; --surface2: #2a2a30;
+			--hover: #2b2b31; --btn-hover: #343a45;
+			--border: #34363b; --border2: #444;
+			--text: #ddd; --text-mid: #ccc; --placeholder: #6c6c76;
+			--active-bg: #3a3a45; --active-text: #fff;
+			--accent: #4cafef; --resize: #39525a;
+			--danger-bg: #5a2027; --danger-text: #ffd9de;
+			--scrim: rgba(20, 20, 22, .45);
+			--scroll-thumb: #505564; --scroll-thumb-hover: #6a7080;
+		}
+
+		:root[data-theme="light"] {
+			--bg: #f2f4f8; --surface: #ffffff; --surface2: #e8ebf1;
+			--hover: #eef1f6; --btn-hover: #dfe3ea;
+			--border: #d9dde5; --border2: #c3c9d4;
+			--text: #1d2129; --text-mid: #39404e; --placeholder: #9aa1af;
+			--active-bg: #ddeefb; --active-text: #0a5686;
+			--accent: #0b7dc4; --resize: #8fc6ea;
+			--danger-bg: #fbe4e6; --danger-text: #8c1f26;
+			--scrim: rgba(30, 34, 42, .35);
+			--scroll-thumb: #b7bdc9; --scroll-thumb-hover: #9aa2b1;
+		}
+
 		* {
 			box-sizing: border-box;
 			scrollbar-width: thin;
-			scrollbar-color: #5a5f6b transparent;
+			scrollbar-color: var(--scroll-thumb) transparent;
 		}
 
 		body {
 			margin: 0;
 			height: 100vh;
-			background: #1e1e22;
-			color: #ddd;
+			background: var(--bg);
+			color: var(--text);
 			font-family: Segoe UI;
 			overflow: hidden;
 		}
@@ -31,8 +55,8 @@
 			height: 100vh;
 			display: flex;
 			flex-direction: column;
-			background: #18181c;
-			border-right: 1px solid #34363b;
+			background: var(--surface);
+			border-right: 1px solid var(--border);
 			transition: width 0.15s ease;
 		}
 
@@ -52,7 +76,7 @@
 
 		#resizeHandle:hover,
 		body.resizing #resizeHandle {
-			background: #39525a;
+			background: var(--resize);
 		}
 
 		#toolbarRow {
@@ -72,8 +96,12 @@
 			border: none;
 			outline: none;
 			border-radius: 6px;
-			background: #2a2a30;
-			color: #ddd;
+			background: var(--surface2);
+			color: var(--text);
+		}
+
+		#search::placeholder {
+			color: var(--placeholder);
 		}
 
 		#tree {
@@ -88,8 +116,8 @@
 			margin: 0 10px 10px;
 			padding: 8px 10px;
 			border-radius: 6px;
-			background: #5a2027;
-			color: #ffd9de;
+			background: var(--danger-bg);
+			color: var(--danger-text);
 			font-size: 12px;
 			overflow-wrap: anywhere;
 		}
@@ -105,16 +133,16 @@
 			display: flex;
 			gap: 8px;
 			align-items: flex-start;
-			color: #ccc;
+			color: var(--text-mid);
 		}
 
 		.row:hover {
-			background: #2b2b31;
+			background: var(--hover);
 		}
 
 		.item.active>.row {
-			background: #3a3a45;
-			color: #fff;
+			background: var(--active-bg);
+			color: var(--active-text);
 		}
 
 		.arrow {
@@ -138,7 +166,7 @@
 		}
 
 		.arrow-button:hover {
-			color: #fff;
+			color: var(--text);
 		}
 
 		.title {
@@ -152,7 +180,7 @@
 			display: none;
 			margin-left: 18px;
 			padding-left: 8px;
-			border-left: 1px solid #333;
+			border-left: 1px solid var(--border);
 		}
 
 		.item.open>.children {
@@ -166,8 +194,8 @@
 			flex: 0 0 34px;
 			border: none;
 			border-radius: 6px;
-			background: #2a2a30;
-			color: #ddd;
+			background: var(--surface2);
+			color: var(--text);
 			cursor: pointer;
 			display: flex;
 			align-items: center;
@@ -179,7 +207,7 @@
 
 		#btnBack:hover,
 		#btnForward:hover {
-			background: #343a45;
+			background: var(--btn-hover);
 		}
 
 		::-webkit-scrollbar {
@@ -192,14 +220,14 @@
 		}
 
 		::-webkit-scrollbar-thumb {
-			background: #505564;
+			background: var(--scroll-thumb);
 			border-radius: 999px;
 			border: 2px solid transparent;
 			background-clip: padding-box;
 		}
 
 		::-webkit-scrollbar-thumb:hover {
-			background: #6a7080;
+			background: var(--scroll-thumb-hover);
 			border: 2px solid transparent;
 			background-clip: padding-box;
 		}
@@ -207,7 +235,7 @@
 		#loadingOverlay {
 			position: fixed;
 			inset: 0;
-			background: rgba(20, 20, 22, 0.45);
+			background: var(--scrim);
 			display: none;
 			align-items: center;
 			justify-content: center;
@@ -222,8 +250,8 @@
 		.spinner {
 			width: 36px;
 			height: 36px;
-			border: 3px solid #444;
-			border-top-color: #4cafef;
+			border: 3px solid var(--border2);
+			border-top-color: var(--accent);
 			border-radius: 50%;
 			animation: spin 0.7s linear infinite;
 		}
@@ -271,8 +299,23 @@
 		const ARROW_CLOSED = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 6l6 6-6 6\"/></svg>";
 		const ARROW_OPEN = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 9l6 6 6-6\"/></svg>";
 
+		// ===== Tema: system/light/dark =====
+		let themeMode = "system";
+		const themeMq = window.matchMedia("(prefers-color-scheme: light)");
+		function applyTheme() {
+			const light = themeMode === "light" || (themeMode === "system" && themeMq.matches);
+			document.documentElement.setAttribute("data-theme", light ? "light" : "dark");
+		}
+		function setTheme(mode) {
+			themeMode = (mode === "light" || mode === "dark") ? mode : "system";
+			applyTheme();
+		}
+		themeMq.addEventListener("change", () => { if (themeMode === "system") applyTheme(); });
+		applyTheme();
+
 		function initTree(data, firstPath, state) {
 			// Render cached tree data, restore persisted state, then open the best initial document.
+			setTheme(state && state.theme);
 			sidebarWidth = clampSidebarWidth(Number(state.sidebarWidth) || sidebarWidth);
 			renderTree(data);
 			const lastPath = state.lastFile || "";
@@ -284,7 +327,7 @@
 				if (node && !node.classList.contains('active')) setInitialActive(node);
 				openFile(target);
 			}
-			setCollapsed(state.collapsed);			
+			setCollapsed(state.collapsed);
 		}
 
 		function setCollapsed(isCollapsed) {
