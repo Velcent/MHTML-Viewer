@@ -118,32 +118,28 @@ internal sealed partial class WebView {
 		}
 	}
 
-	// ShouldOverrideUrl sudah ada di Shell/WebView.cs (dipakai kedua platform).
-
 	internal WebResourceResponse? InterceptRequest(IWebResourceRequest? request) {
 		string url = request?.Url?.ToString() ?? string.Empty;
 		if (string.IsNullOrEmpty(url)) return null;
 
-		// 1) [BARU] Aset virtual (css/js/woff/gambar) dari URL mirrored -> entri workspace/archive.
-		//    Di dalamnya root dokumen & /cid/ return null, jadi lanjut ke pipeline lama di bawah.
-		//    Aset virtual yang tak ada di capture langsung 404 lokal (tidak pernah null ke jaringan).
+		// 1) Aset virtual (css/js/woff/gambar) — tidak butuh range, biarkan seperti sebelumnya.
 		WebResourceResponse? virtualAsset = BuildVirtualAssetResponse(url);
 		if (virtualAsset != null) return virtualAsset;
 
-		// 2) Media (video/audio) dilayani lokal di kedua mode: archive = stream, loose = disk.
+		// 2) Media (video/audio): WAJIB range/206 supaya media player Android mau memutar.
 		if (IsLocalMediaUrl(url)) {
 			if (TryResolveLocalMediaPath(url, out string mediaFull)) {
 				try {
 					Stream media = archiveSource != null
 						? archiveSource.OpenRead(ToWorkspacePath(mediaFull))
 						: File.OpenRead(mediaFull);
-					return CreateAssetResponse(GetMime(mediaFull), media);
+					return RespondWithStream(media, GetMime(mediaFull), request?.RequestHeaders); // <-- diubah
 				} catch { /* jatuh ke 404 di bawah */ }
 			}
 			return NotFoundResponse();
 		}
 
-		// 3) Pipeline lama: root dokumen, /cid/, dan aset absolut hasil capture MHTML.
+		// 3) Pipeline lama: root dokumen, /cid/, aset absolut hasil capture.
 		if (!TryResolveResource(url, out var payload))
 			return IsVirtualOrMediaHost(url) ? NotFoundResponse() : null;
 
@@ -151,7 +147,7 @@ internal sealed partial class WebView {
 			try {
 				Stream? archiveStream = archiveSource!.OpenRead(payload.ArchivePath);
 				return archiveStream != null
-					? CreateAssetResponse(payload.ContentType, archiveStream)
+					? RespondWithStream(archiveStream, payload.ContentType, request?.RequestHeaders) // <-- diubah
 					: NotFoundResponse();
 			} catch { return NotFoundResponse(); }
 		}
@@ -160,12 +156,10 @@ internal sealed partial class WebView {
 			: NotFoundResponse();
 	}
 
-	/// <summary>True kalau izin sudah ada tapi root masih fallback → perlu restart untuk naik ke shared root.</summary>
 	public bool ShouldRestartForStorageUpgrade() =>
 		Android.OS.Environment.IsExternalStorageManager &&
 		homeRoot.Equals(AppPaths.AppExternalHomeRoot, StringComparison.OrdinalIgnoreCase);
 
-	/// <summary>Gate izin MainActivity: selesai hanya setelah storage + notification granted.</summary>
 	internal Task WaitForHomePermissionsAsync() => ((MainActivity)Native.Activity).WaitForStartupPermissionsAsync();
 
 	static WebResourceResponse RespondWithStream(Stream stream, string contentType, IDictionary<string, string>? requestHeaders) {
@@ -191,11 +185,6 @@ internal sealed partial class WebView {
 		return new WebResourceResponse(mime, encoding, 200, "OK", headers, stream);
 	}
 
-	/// <summary>
-	/// Padanan cabang virtual-asset di ViewerWebResourceRequested (Windows).
-	/// Return null = biar pipeline lama (TryResolveResource: root dokumen, cid:, media) yang menangani.
-	/// Dipanggil dari background thread ShouldInterceptRequest; OpenRead sinkron aman di sini.
-	/// </summary>
 	internal WebResourceResponse? BuildVirtualAssetResponse(string url) {
 		if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
 		if (!uri.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase)) return null;
