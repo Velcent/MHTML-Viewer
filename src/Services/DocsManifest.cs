@@ -9,8 +9,8 @@ internal sealed class DocsManifestPart {
 }
 
 /// <summary>
-/// manifest.json yang di-upload manual ke SETIAP release GitHub (app & data).
-/// Satu-satunya sumber size + SHA-256 untuk semua download & update — diambil lewat
+/// manifest.json yang di-upload manual ke SETIAP release GitHub (app dan data).
+/// Satu-satunya sumber size + SHA-256 untuk semua download dan update — diambil lewat
 /// URL download.
 /// </summary>
 internal sealed class ReleaseManifest {
