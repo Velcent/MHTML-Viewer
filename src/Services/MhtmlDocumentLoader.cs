@@ -52,10 +52,13 @@ internal static class MhtmlDocumentLoader {
 
 			MhtmlPart part = ParsePart(segment);
 			if (rootHtml == null && part.ContentType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase)) {
-				// The root HTML is rewritten so cid: references route through the custom resource host.
-				rootHtml = RewriteCidUrls(
-					DecodePartText(part.Body, part.TransferEncoding, part.ContentType),
-					documentResourceHost
+				// cid: lewat resource host, lalu link site-root ("/foo") dijadikan "./foo"
+				// supaya resolve relatif terhadap folder dokumen di /document/{version}/...
+				rootHtml = RewriteRootRelativeLinks(
+					RewriteCidUrls(
+						DecodePartText(part.Body, part.TransferEncoding, part.ContentType),
+						documentResourceHost
+					)
 				);
 			}
 
@@ -97,6 +100,20 @@ internal static class MhtmlDocumentLoader {
 			html,
 			@"cid:([^\s""'<>())]+)",
 			match => BuildLocalCidUrl(match.Groups[1].Value, documentResourceHost),
+			RegexOptions.IgnoreCase
+		);
+	}
+
+	/// <summary>
+	/// Link site-root ("/foo") kehilangan prefix /document/{version}/ di host virtual.
+	/// Ubah jadi "./foo" agar relatif terhadap folder dokumen. "//" (protocol-relative)
+	/// dan atribut berprefix (data-href, dll.) sengaja tidak disentuh.
+	/// </summary>
+	public static string RewriteRootRelativeLinks(string html) {
+		return Regex.Replace(
+			html,
+			@"(?<head>(?<![\w-])(?:href|src|poster)\s*=\s*[""']?)/(?!/)",
+			match => $"{match.Groups["head"].Value}./",
 			RegexOptions.IgnoreCase
 		);
 	}

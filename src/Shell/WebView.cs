@@ -571,23 +571,16 @@ internal sealed partial class WebView : IDisposable {
 
 	bool OpenLinkByUri(string url) {
 		if (TryResolveLocalDocument(url, out string localFile, out string localFragment)) {
-#if WINDOWS
-			// Loose mode: biarkan WebView2 menavigasi file:// yang sudah kita mulai sendiri.
-			if (IsHtmlFile(localFile) && localFragment.Length == 0 &&
-				localFile.Equals(pendingLocalHtmlNavigationPath, StringComparison.OrdinalIgnoreCase)) {
-				pendingLocalHtmlNavigationPath = string.Empty;
-				return false;
-			}
-#endif
 			if (IsCurrentDocument(localFile)) {
 				AddHistory(NavigationEntry.Document(ToWorkspacePath(localFile), localFragment));
 				ObserveScriptFault(NavigateToFragment(localFragment));
 				return true;
 			}
 			if (IsHtmlFile(localFile)) {
-				bool cancel = archiveSource != null;
-				ObserveScriptFault(OpenHtml(localFile, localFragment, navigate: archiveSource == null));
-				return cancel;
+				// Semua platform & mode: OpenHtml yang navigate ke virtual host,
+				// navigasi asli di-cancel biar nggak dobel.
+				ObserveScriptFault(OpenHtml(localFile, localFragment));
+				return true;
 			}
 			ObserveScriptFault(OpenMhtml(localFile, localFragment));
 			return true;
@@ -657,6 +650,13 @@ internal sealed partial class WebView : IDisposable {
 			await InjectEpicLearnList();
 			await InjectEpicLearnFilters();
 			await InjectEpicFiltersToggle();
+			// Loose file:// Windows: HTML tidak lewat rewrite server, benerin anchor di DOM.
+			// Idempoten: href yang sudah "./" tidak match selector ini.
+			await viewerWeb!.ExecuteScriptAsync("""
+				for (const a of document.querySelectorAll('a[href^="/"]:not([href^="//"])')) {
+					a.setAttribute('href', '.' + a.getAttribute('href'));
+				}
+				""");
 			if (!string.IsNullOrWhiteSpace(pendingFragment)) {
 				string fragment = pendingFragment;
 				pendingFragment = string.Empty;
@@ -830,16 +830,11 @@ internal sealed partial class WebView : IDisposable {
 		State.Save(State.Current);
 		if (addHistory) AddHistory(NavigationEntry.Document(file, fragment));
 		if (!navigate) return;
-#if WINDOWS
-		if (archiveSource == null) {
-			pendingLocalHtmlNavigationPath = file;
-			viewerWeb!.Navigate(new Uri(fullPath).AbsoluteUri);
-			return;
-		}
-#endif
-		// Android (dan mode arsip Windows): HTML selalu lewat document resource host.
+		// Semua platform & mode (loose/archive): HTML lewat document resource host,
 		try {
 			byte[] bytes = await Task.Run(() => archiveSource != null ? archiveSource!.ReadAllBytes(file) : File.ReadAllBytes(fullPath));
+			string html = MhtmlDocumentLoader.RewriteRootRelativeLinks(System.Text.Encoding.UTF8.GetString(bytes));
+			bytes = System.Text.Encoding.UTF8.GetBytes(html);
 			currentDocument = new LoadedDocument(string.Empty, bytes,
 				new Dictionary<string, ResourceEntry>(StringComparer.Ordinal),
 				new Dictionary<string, ResourceEntry>(StringComparer.OrdinalIgnoreCase));
@@ -908,12 +903,26 @@ internal sealed partial class WebView : IDisposable {
 		if (TryGetDocumentVirtualPath(url, out string r)) rel = r;
 		else rel = Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/'); // href site-root (/StaticFilesConfig/...)
 		if (string.IsNullOrEmpty(rel)) return false;
-		if (!TryResolveWorkspacePath(rel, out string full)) return false;
-		if (!WorkspaceFileExists(full)) return false;
+		if (!TryResolveAssetPathWithFallback(rel, out string full)) return false;
 		workspaceRel = ToWorkspacePath(full);
 		mime = GetMime(workspaceRel);
 		return true;
 	}
+
+	/// <summary>Coba doc-relative dulu; kalau gagal, kupas direktori depan satu per satu
+	/// sampai workspace root — mempertahankan perilaku lama link site-root.</summary>
+	bool TryResolveAssetPathWithFallback(string rel, out string full) {
+		string current = rel;
+		while (true) {
+			if (TryResolveWorkspacePath(current, out full) && WorkspaceFileExists(full)) return true;
+			int slash = current.IndexOf('/');
+			if (slash < 0 || slash >= current.Length - 1) break;
+			current = current[(slash + 1)..];
+		}
+		full = string.Empty;
+		return false;
+	}
+
 	void AddHistory(NavigationEntry entry) {
 		if (navigationIndex >= 0 && navigationIndex < navigationHistory.Count &&
 			navigationHistory[navigationIndex].Equals(entry)) return;
