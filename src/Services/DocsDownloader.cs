@@ -9,7 +9,7 @@ using System.Security.Cryptography;
 /// SHA-256 dihitung sambil streaming; part diverifikasi terhadap hash manifest.json
 /// (di-upload di release sebelah data) dan di-rename ke nama final hanya kalau size+hash cocok.
 ///
-/// Aturan maintenance (file MAINTENANCE / MAINTENANCE_ di release):
+/// Aturan maintenance (file MAINTENANCE di release):
 /// 1. File maintenance ada -> job ditandai "maintenance", worker berhenti, TANPA cek hash.
 /// 2. File maintenance hilang -> ambil manifest.json release,
 ///    bandingkan dengan hash di data.json:
@@ -66,7 +66,7 @@ internal sealed class DocsDownloader {
 		this.progress = progress;
 		this.updateMode = updateMode;
 		existingManifest = DocsManifestStore.Load(dataDir);
-		// Pembanding hash = hash di data.json (kalau ada), bukan snapshot katalog.
+		// Pembanding hash = hash di data.json.
 		baselineParts = existingManifest is { Parts.Count: > 0 }
 			? existingManifest.Parts.Select(p => new DownloadPart(
 				p.Name, p.Size, string.IsNullOrEmpty(p.Sha256) ? null : p.Sha256)).ToList()
@@ -94,7 +94,7 @@ internal sealed class DocsDownloader {
 		CancellationToken ct,
 		bool updateMode = false
 	) {
-		// manifest.json wajib punya size + sha256 valid untuk tiap part (tanpa fallback).
+		// manifest.json wajib punya size + sha256 valid untuk tiap part.
 		foreach (DownloadPart part in entry.Parts) {
 			if (part.Size <= 0 || string.IsNullOrWhiteSpace(part.Sha256))
 				throw new IOException("manifest.json for " + entry.Id + " has no valid size/sha256 for " + part.Url.Split('/').Last() + ".");
@@ -289,7 +289,7 @@ internal sealed class DocsDownloader {
 		}
 	}
 
-	/// <summary>Poll file MAINTENANCE via HEAD (bukan API). Hanya file itu yang memicu maintenance.</summary>
+	/// <summary>Poll file MAINTENANCE via HEAD. Hanya file itu yang memicu maintenance.</summary>
 	async Task WatchReleaseAsync(CancellationToken watchCt, CancellationTokenSource runCts) {
 		while (!watchCt.IsCancellationRequested) {
 			await Task.Delay(CatalogPollMs, watchCt);
@@ -329,7 +329,7 @@ internal sealed class DocsDownloader {
 		while (true) {
 			ct.ThrowIfCancellationRequested();
 
-			// ---- Fase 1: keberadaan file MAINTENANCE (HEAD, tanpa API) ----
+			// ---- Fase 1: keberadaan file MAINTENANCE ----
 			if (!maintenanceCleared) {
 				bool? present = await DownloadCatalog.IsMaintenancePresentAsync(entry.Id, ct);
 				if (present == true) {
@@ -346,7 +346,7 @@ internal sealed class DocsDownloader {
 				SetStatus("maintenance", "Checking manifest.json vs data.json...");
 			}
 
-			// ---- Fase 2: manifest.json release (URL langsung). Tidak boleh mengunci download. ----
+			// ---- Fase 2: manifest.json release. Tidak boleh mengunci download. ----
 			CatalogFetchResult result = await DownloadCatalog.FetchEntryAsync(entry.Id, ct);
 			DownloadCatalogEntry? remote = result.Entry;
 			if (result.Status != CatalogFetchStatus.Ok || remote == null) {

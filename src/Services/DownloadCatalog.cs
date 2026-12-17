@@ -21,6 +21,7 @@ internal static class DownloadCatalog {
 		"UE-Docs-*",
 		"Unity-Docs-*",
 		"Blender-Docs-*",
+		"ND-Docs-*",
 	};
 
 	const string RepoUrl = "https://github.com/Velcent/MHTML-Viewer";
