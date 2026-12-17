@@ -15,6 +15,7 @@
 	#backBtn { margin-top: 2px; }
 	.view { flex: 1; display: flex; flex-direction: column; }
 	#cards { display: grid; grid-template-columns: repeat(auto-fit, 180px); justify-content: center; align-content: center; gap: 16px; flex: 1; }
+	#cardsEmpty { text-align: center; margin: 30px 0; }
 	.card { position: relative; background: #232329; border: 1px solid #303038; border-radius: 12px; padding: 26px 16px 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: pointer; min-height: 152px; transition: border-color .15s, transform .15s, background .15s; }
 	.card:hover { border-color: #4cafef; background: #26262e; transform: translateY(-2px); }
 	.card.add { border-style: dashed; }
@@ -32,25 +33,25 @@
 	.cardSub { font-size: 11px; color: #9a9aa5; }
 	.cardUpdate { padding: 4px 12px; font-size: 11px; border-radius: 999px; background: #173a52; border: 1px solid #2b6d99; color: #bfe3ff; cursor: pointer; }
 	.cardUpdate:hover { background: #1d4a68; }
-	/* badge versi kiri-atas, gaya seperti tombol hapus */
 	.cardVersion { position: absolute; top: 8px; left: 8px; height: 24px; padding: 0 9px; border-radius: 999px; background: #3a3a44; color: #cfcfd6; font-size: 11px; font-weight: 600; display: flex; align-items: center; }
-	/* tombol hapus SELALU tampil */
 	.cardDelete { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border: none; border-radius: 50%; background: #3a3a44; color: #ccc; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 11px; }
 	.cardDelete:hover { background: #e5484d; color: #fff; }
-	/* list grup nesting */
-	#groupList, #versionList { display: flex; flex-direction: column; }
-	#listToolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
-	#searchWrap { flex: 1; display: flex; align-items: center; gap: 8px; background: #232329; border: 1px solid #303038; border-radius: 8px; padding: 0 12px; height: 36px; }
-	#searchWrap svg { width: 16px; height: 16px; color: #9a9aa5; flex: 0 0 16px; }
-	#searchInput { flex: 1; background: transparent; border: none; outline: none; color: #e8e8ec; font-size: 13px; font-family: Segoe UI; }
-	#searchInput::placeholder { color: #6c6c76; }
-	#sortWrap { position: relative; }
-	#sortBtn.active { border-color: #2b6d99; color: #bfe3ff; }
-	#sortMenu { position: absolute; top: 40px; right: 0; background: #232329; border: 1px solid #3a3a44; border-radius: 8px; overflow: hidden; z-index: 60; min-width: 150px; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+	/* toolbar search + sort (dipakai homepage & Download Docs) */
+	.toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+	.searchWrap { flex: 1; display: flex; align-items: center; gap: 8px; background: #232329; border: 1px solid #303038; border-radius: 8px; padding: 0 12px; height: 36px; transition: border-color .15s; }
+	.searchWrap:focus-within { border-color: #2b6d99; }
+	.searchWrap svg { width: 16px; height: 16px; color: #9a9aa5; flex: 0 0 16px; }
+	.searchWrap input { flex: 1; background: transparent; border: none; outline: none; color: #e8e8ec; font-size: 13px; font-family: Segoe UI; }
+	.searchWrap input::placeholder { color: #6c6c76; }
+	.sortWrap { position: relative; }
+	.sortBtn.active { border-color: #2b6d99; color: #bfe3ff; }
+	.sortMenu { position: absolute; top: 40px; right: 0; background: #232329; border: 1px solid #3a3a44; border-radius: 8px; overflow: hidden; z-index: 60; min-width: 150px; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
 	.sortOpt { padding: 9px 14px; font-size: 13px; color: #ddd; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 	.sortOpt:hover { background: #26262e; }
 	.sortOpt.active { color: #bfe3ff; }
 	.sortOpt.active::after { content: "\2713"; color: #4cafef; }
+	/* list grup nesting */
+	#groupList, #versionList { display: flex; flex-direction: column; }
 	.gRow { display: flex; align-items: center; gap: 10px; padding: 12px 6px; border-bottom: 1px solid #2c2c34; }
 	.chev { width: 26px; height: 26px; flex: 0 0 26px; border: none; background: transparent; color: #9a9aa5; cursor: pointer; display: flex; align-items: center; justify-content: center; border-radius: 6px; }
 	.chev:hover { background: #2a2a30; color: #e8e8ec; }
@@ -120,6 +121,7 @@
 	#settingsBtn svg { width: 16px; height: 16px; }
 	::-webkit-scrollbar { width: 10px; }
 	::-webkit-scrollbar-thumb { background: #505564; border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+	::-webkit-scrollbar-thumb:hover { background: #6a7080; border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
 </style>
 </head>
 <body>
@@ -141,18 +143,38 @@
 			</div>
 		</div>
 
-		<div id="viewHome" class="view"><div id="cards"></div></div>
+		<div id="viewHome" class="view">
+			<div class="toolbar">
+				<div class="searchWrap">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+					<input id="homeSearchInput" type="text" placeholder="Search collections..." autocomplete="off">
+				</div>
+				<div class="sortWrap">
+					<button id="homeSortBtn" class="btn icon sortBtn" title="Sort">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5h10M11 9h7M11 13h4"/><path d="M3 17l3 3 3-3M6 18V4"/></svg>
+					</button>
+					<div id="homeSortMenu" class="sortMenu hidden">
+						<div class="sortOpt" data-mode="none">None</div>
+						<div class="sortOpt" data-mode="asc">Ascending</div>
+						<div class="sortOpt" data-mode="desc">Descending</div>
+					</div>
+				</div>
+			</div>
+			<div id="cards"></div>
+			<p id="cardsEmpty" class="muted hidden"></p>
+		</div>
+
 		<div id="viewList" class="view hidden">
-			<div id="listToolbar">
-				<div id="searchWrap">
+			<div class="toolbar">
+				<div class="searchWrap">
 					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
 					<input id="searchInput" type="text" placeholder="Search docs..." autocomplete="off">
 				</div>
-				<div id="sortWrap">
-					<button id="sortBtn" class="btn icon" title="Sort">
+				<div class="sortWrap">
+					<button id="sortBtn" class="btn icon sortBtn" title="Sort">
 						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5h10M11 9h7M11 13h4"/><path d="M3 17l3 3 3-3M6 18V4"/></svg>
 					</button>
-					<div id="sortMenu" class="hidden">
+					<div id="sortMenu" class="sortMenu hidden">
 						<div class="sortOpt" data-mode="none">None</div>
 						<div class="sortOpt" data-mode="asc">Ascending</div>
 						<div class="sortOpt" data-mode="desc">Descending</div>
@@ -161,6 +183,7 @@
 			</div>
 			<div id="groupList"></div>
 		</div>
+
 		<div id="viewGroup" class="view hidden">
 			<div id="groupJobs"></div>
 			<div id="groupEmpty" class="hidden">
@@ -170,6 +193,7 @@
 				<button class="btn accent big" id="groupDownloadBtn" onclick="openVersions(currentGroupId)">Download</button>
 			</div>
 		</div>
+
 		<div id="viewVersions" class="view hidden"><div id="versionList"></div></div>
 	</div>
 
@@ -179,8 +203,8 @@
 		<div id="dialog">
 			<div class="panel hidden" id="panelAdd">
 				<h2>Add Docs</h2>
-				<div class="choice" onclick="chooseLocal()"><span id="choiceLocalIcon"></span><div><b>Local</b><span>Pick a folder with a data archive or mhtml folders.</span></div></div>
-				<div class="choice" onclick="chooseDownload()"><span id="choiceDownloadIcon"></span><div><b>Download</b><span>Download documentations.</span></div></div>
+				<div class="choice" onclick="chooseLocal()"><span id="choiceLocalIcon"></span><div><b>Local</b><span>Pick a folder with a data archive, or mhtml + assets folders.</span></div></div>
+				<div class="choice" onclick="chooseDownload()"><span id="choiceDownloadIcon"></span><div><b>Download</b><span>Download a docs collection from the built-in list.</span></div></div>
 				<div class="footer"><button class="btn" onclick="closePopup()">Cancel</button></div>
 			</div>
 			<div class="panel hidden" id="panelSettings">
@@ -217,9 +241,13 @@
 	let deleteId = null, deleteJobId = null, toastTimer = null;
 	let nav = [{ view: "home" }];
 	let currentGroupId = null;
+	// Download Docs list: search + sort + collapse (default collapse)
 	let searchTerm = "";
 	let sortMode = "none";
 	const expandedGroups = new Set();
+	// Homepage cards: search + sort
+	let homeSearchTerm = "";
+	let homeSortMode = "none";
 
 	const ICONS = {
 		add: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="19"/><path d="M24 15v18M15 24h18"/></svg>`,
@@ -238,6 +266,7 @@
 	document.getElementById("choiceDownloadIcon").innerHTML = ICONS.download;
 
 	function send(msg) { host.postMessage(msg); }
+	function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 	function iconImg(uri, fallback) { return uri ? `<img src="${uri}" alt="">` : fallback; }
 	function groupById(id, list) {
 		for (const g of (list || groups)) {
@@ -263,7 +292,7 @@
 		for (const v of ["Home", "List", "Group", "Versions"]) document.getElementById("view" + v).classList.add("hidden");
 		const title = document.getElementById("pageTitle"), sub = document.getElementById("pageSub");
 		if (t.view === "home") { document.getElementById("viewHome").classList.remove("hidden"); title.textContent = "MHTML Viewer"; sub.textContent = "Pick a documentation collection, or add your own."; renderCards(); }
-		else if (t.view === "list") { document.getElementById("viewList").classList.remove("hidden"); title.textContent = "Download Docs"; sub.textContent = "Pick a collection."; renderGroups(); }
+		else if (t.view === "list") { document.getElementById("viewList").classList.remove("hidden"); title.textContent = "Download Docs"; sub.textContent = "Pick a collection. Click the name for details, or the icon to choose a version."; renderGroups(); }
 		else if (t.view === "group") { const g = groupById(t.groupId); document.getElementById("viewGroup").classList.remove("hidden"); title.textContent = g ? g.name : "Download"; sub.textContent = "Download progress for this collection."; renderGroupView(); }
 		else if (t.view === "versions") { const g = groupById(t.groupId); document.getElementById("viewVersions").classList.remove("hidden"); title.textContent = (g ? g.name : "Download") + " — Select version"; sub.textContent = "Choose a version to download."; renderVersions(); }
 		renderPill();
@@ -282,57 +311,86 @@
 	function updateJobs(list) { jobs = list || []; const v = navTop().view; if (v === "home") renderCards(); else if (v === "group") renderGroupView(); else if (v === "versions") renderVersions(); else if (v === "list") renderGroups(); renderPill(); }
 	function updateMeta(m, ready) { meta = m || null; updateReady = !!ready; renderMeta(); }
 
-	// ===== Home cards =====
+	// ===== Homepage cards (search + sort; Add Docs selalu di depan) =====
+	function cardMatches(c, term) {
+		if (!term) return true;
+		return (c.name || "").toLowerCase().includes(term)
+			|| (c.version ? ("v" + c.version).toLowerCase().includes(term) || String(c.version).toLowerCase().includes(term) : false);
+	}
+	function sortByName(items, mode) {
+		if (mode === "none") return items;
+		const a = items.slice();
+		a.sort((x, y) => (x.name || "").localeCompare(y.name || "", undefined, { numeric: true, sensitivity: "base" }));
+		return mode === "desc" ? a.reverse() : a;
+	}
 	function renderCards() {
-		const sig = cards.map(c => [c.id, c.kind, c.missing, c.update, c.name, c.version, c.icon ? 1 : 0].join(":")).join("|") + "#" + jobs.map(j => j.id).join("|");
+		const term = homeSearchTerm.trim().toLowerCase();
+		const visible = cards.filter(c => c.kind === "add" || cardMatches(c, term));
+		const extraJobs = jobs.filter(j => !cards.some(c => c.catalogId === j.id) && cardMatches(j, term));
+		const sig = visible.map(c => [c.id, c.kind, c.missing, c.update, c.name, c.version, c.icon ? 1 : 0].join(":")).join("|")
+			+ "#" + extraJobs.map(j => j.id + ":" + j.version).join("|")
+			+ "#" + term + "#" + homeSortMode;
 		if (sig !== cardsSig) {
 			cardsSig = sig;
-			const wrap = document.getElementById("cards"); wrap.innerHTML = "";
-			for (const card of cards) {
-				const job = card.catalogId ? jobs.find(j => j.id === card.catalogId) : null;
-				const el = document.createElement("div");
-				el.className = "card kind-" + card.kind + (card.missing ? " missing" : "") + (job ? " updating" : "");
-				if (job) el.dataset.jobId = job.id;
-				const icon = document.createElement("div"); icon.className = "cardIcon";
-				icon.innerHTML = job ? radialSvg() : iconImg(card.icon, ICONS[card.kind] || ICONS.folder);
-				const name = document.createElement("div"); name.className = "cardName"; name.textContent = card.name; name.title = card.name;
-				const sub = document.createElement("div"); sub.className = "cardSub";
-				sub.textContent = job ? "Updating…" : card.kind === "add" ? "Local or Download"
-					: (card.kind === "archive" ? "Archive" : "Folder")
-					+ (card.source === "local" ? " · Local" : card.source === "download" ? " · Download" : "")
-					+ (card.missing ? " · Missing" : "");
-				el.appendChild(icon); el.appendChild(name); el.appendChild(sub);
-				if (card.version) { const v = document.createElement("div"); v.className = "cardVersion"; v.textContent = "v" + card.version; el.appendChild(v); }
-				if (job) {
-					el.title = "Update in progress — click for details";
-					el.onclick = () => { if (!busy) openGroup(job.groupId); };
-					wrap.appendChild(el); continue;
-				}
-				if (card.update) { const up = document.createElement("button"); up.className = "cardUpdate"; up.textContent = "⟳ Update"; up.onclick = e => { e.stopPropagation(); send({ type: "updateDoc", id: card.id }); }; el.appendChild(up); }
-				if (!card.internal && card.kind !== "add") { const del = document.createElement("button"); del.className = "cardDelete"; del.title = "Delete"; del.textContent = "✕"; del.onclick = e => { e.stopPropagation(); askDelete(card); }; el.appendChild(del); }
-				el.onclick = () => {
-					if (busy) return;
-					if (card.kind === "add") { showPanel("panelAdd"); return; }
-					if (card.missing) { homeToast("\"" + card.name + "\" is missing on disk. Delete it or restore the folder.", true); return; }
-					send({ type: "openDoc", id: card.id });
-				};
-				wrap.appendChild(el);
-			}
-			for (const j of jobs) {
-				if (cards.some(c => c.catalogId === j.id)) continue;
-				const g = groupById(j.groupId);
-				const el = document.createElement("div"); el.className = "card kind-download"; el.dataset.jobId = j.id;
-				const icon = document.createElement("div"); icon.className = "cardIcon"; icon.innerHTML = radialSvg();
-				const name = document.createElement("div"); name.className = "cardName"; name.textContent = j.name; name.title = j.name;
-				const sub = document.createElement("div"); sub.className = "cardSub";
-				const del = document.createElement("button"); del.className = "cardDelete"; del.title = "Delete download + files"; del.textContent = "✕"; del.onclick = e => { e.stopPropagation(); askDeleteJob(j); };
-				const v = document.createElement("div"); v.className = "cardVersion"; v.textContent = "v" + j.version;
-				el.appendChild(icon); el.appendChild(name); el.appendChild(sub); el.appendChild(v); el.appendChild(del);
-				el.onclick = () => { if (!busy) openGroup(j.groupId); };
-				wrap.appendChild(el);
-			}
+			const wrap = document.getElementById("cards");
+			wrap.innerHTML = "";
+			const addCard = visible.find(c => c.kind === "add") || null;
+			const docCards = visible.filter(c => c.kind !== "add");
+			const jobEntries = extraJobs.map(j => ({ id: j.id, name: j.name, version: j.version, kind: "download", job: j, card: null }));
+			const docEntries = docCards.map(c => ({ id: c.id, name: c.name, version: c.version, kind: c.kind, job: c.catalogId ? jobs.find(j => j.id === c.catalogId) : null, card: c }));
+			const ordered = sortByName(docEntries.concat(jobEntries), homeSortMode);
+			if (addCard) wrap.appendChild(buildCard(addCard, null));
+			for (const e of ordered) wrap.appendChild(buildCard(e.card, e.job, e));
+			const empty = document.getElementById("cardsEmpty");
+			const none = ordered.length === 0 && (term.length > 0 || !addCard);
+			empty.classList.toggle("hidden", !none);
+			if (none) empty.textContent = term ? 'No collections match "' + homeSearchTerm.trim() + '".' : "No collections yet. Add your own or download one.";
 		}
 		updateJobCards();
+	}
+	function buildCard(card, job, entry) {
+		const el = document.createElement("div");
+		if (!card) {
+			// job-only card (download yang belum terdaftar sebagai koleksi)
+			const j = entry.job;
+			el.className = "card kind-download";
+			el.dataset.jobId = j.id;
+			const icon = document.createElement("div"); icon.className = "cardIcon"; icon.innerHTML = radialSvg();
+			const name = document.createElement("div"); name.className = "cardName"; name.textContent = j.name; name.title = j.name;
+			const sub = document.createElement("div"); sub.className = "cardSub";
+			const del = document.createElement("button"); del.className = "cardDelete"; del.title = "Delete download + files"; del.textContent = "✕";
+			del.onclick = e => { e.stopPropagation(); askDeleteJob(j); };
+			const v = document.createElement("div"); v.className = "cardVersion"; v.textContent = "v" + j.version;
+			el.appendChild(icon); el.appendChild(name); el.appendChild(sub); el.appendChild(v); el.appendChild(del);
+			el.onclick = () => { if (!busy) openGroup(j.groupId); };
+			return el;
+		}
+		el.className = "card kind-" + card.kind + (card.missing ? " missing" : "") + (job ? " updating" : "");
+		if (job) el.dataset.jobId = job.id;
+		const icon = document.createElement("div"); icon.className = "cardIcon";
+		icon.innerHTML = job ? radialSvg() : iconImg(card.icon, ICONS[card.kind] || ICONS.folder);
+		const name = document.createElement("div"); name.className = "cardName"; name.textContent = card.name; name.title = card.name;
+		const sub = document.createElement("div"); sub.className = "cardSub";
+		sub.textContent = job ? "Updating…" : card.kind === "add" ? "Local or Download"
+			: (card.kind === "archive" ? "Archive" : "Folder")
+			+ (card.source === "local" ? " · Local" : card.source === "download" ? " · Download" : "")
+			+ (card.missing ? " · Missing" : "");
+		el.appendChild(icon); el.appendChild(name); el.appendChild(sub);
+		if (card.version) { const v = document.createElement("div"); v.className = "cardVersion"; v.textContent = "v" + card.version; el.appendChild(v); }
+		if (job) {
+			el.title = "Update in progress — click for details";
+			el.onclick = () => { if (!busy) openGroup(job.groupId); };
+			return el;
+		}
+		if (card.update) { const up = document.createElement("button"); up.className = "cardUpdate"; up.textContent = "⟳ Update"; up.onclick = e => { e.stopPropagation(); send({ type: "updateDoc", id: card.id }); }; el.appendChild(up); }
+		if (!card.internal && card.kind !== "add") { const del = document.createElement("button"); del.className = "cardDelete"; del.title = "Delete"; del.textContent = "✕"; del.onclick = e => { e.stopPropagation(); askDelete(card); }; el.appendChild(del); }
+		el.onclick = () => {
+			if (busy) return;
+			if (card.kind === "add") { showPanel("panelAdd"); return; }
+			if (card.missing) { homeToast("\"" + card.name + "\" is missing on disk. Delete it or restore the folder.", true); return; }
+			send({ type: "openDoc", id: card.id });
+		};
+		return el;
 	}
 	function updateJobCards() {
 		const C = 2 * Math.PI * 20;
@@ -341,16 +399,16 @@
 			const pct = jobPercent(j);
 			const maint = !!(j.progress && j.progress.status === "maintenance");
 			const color = maint ? "#f0c36d" : j.state === "downloading" ? "#4cafef" : j.state === "paused" ? "#f0c36d" : "#9a9aa5";
-			const ring = el.querySelector(".ringFg"); ring.style.strokeDashoffset = (C * (1 - Math.min(100, pct) / 100)).toFixed(2); ring.setAttribute("stroke", color);
+			const ring = el.querySelector(".ringFg"); if (!ring) return;
+			ring.style.strokeDashoffset = (C * (1 - Math.min(100, pct) / 100)).toFixed(2); ring.setAttribute("stroke", color);
 			const label = el.querySelector(".ringLabel"); label.textContent = j.state === "queued" ? "#" + j.queuePos : Math.round(pct) + "%"; label.setAttribute("fill", color);
 			const verb = maint ? "Maintenance" : el.classList.contains("updating") ? "Updating" : "Downloading";
-			el.querySelector(".cardSub").textContent = j.state === "downloading" ? verb + " · " + pct.toFixed(0) + "%" : j.state === "queued" ? "Queued #" + j.queuePos : "Paused · " + pct.toFixed(0) + "%";
+			const sub = el.querySelector(".cardSub");
+			if (sub) sub.textContent = j.state === "downloading" ? verb + " · " + pct.toFixed(0) + "%" : j.state === "queued" ? "Queued #" + j.queuePos : "Paused · " + pct.toFixed(0) + "%";
 		});
 	}
 
-	// ===== Download Docs list (nesting) =====
-	function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
-
+	// ===== Download Docs list (nesting + collapse + search + sort) =====
 	function sortGroups(arr) {
 		const a = arr.slice();
 		if (sortMode === "asc") a.sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true, sensitivity: "base" }));
@@ -366,7 +424,6 @@
 		if (expandedGroups.has(id)) expandedGroups.delete(id); else expandedGroups.add(id);
 		renderGroups();
 	}
-
 	function renderGroups() {
 		const wrap = document.getElementById("groupList");
 		wrap.innerHTML = "";
@@ -375,7 +432,6 @@
 		for (const g of sortGroups(groups)) renderGroupRow(g, wrap, 0, term);
 		if (!wrap.children.length) wrap.innerHTML = '<p class="muted">No results for "' + escapeHtml(searchTerm.trim()) + '".</p>';
 	}
-
 	function renderGroupRow(g, wrap, depth, term) {
 		const searching = term.length > 0;
 		if (searching && !subtreeMatches(g, term)) return;
@@ -434,7 +490,7 @@
 				const card = document.createElement("div"); card.className = "gJob"; card.dataset.jobId = j.id;
 				const head = document.createElement("div"); head.className = "gJobHead";
 				const ic = document.createElement("div"); ic.className = "gIcon"; ic.innerHTML = iconImg(g ? g.icon : null, ICONS.download);
-				const tt = document.createElement("div"); tt.className = "gJobTitle"; tt.innerHTML = `${j.name}<small>Version ${j.version}</small>`;
+				const tt = document.createElement("div"); tt.className = "gJobTitle"; tt.innerHTML = `${escapeHtml(j.name)}<small>Version ${escapeHtml(j.version)}</small>`;
 				head.appendChild(ic); head.appendChild(tt);
 				const bar = document.createElement("div"); bar.className = "bar"; const fill = document.createElement("div"); fill.className = "barFill"; bar.appendChild(fill);
 				const stats = document.createElement("div"); stats.className = "dlStats";
@@ -566,34 +622,43 @@
 	function homeToast(msg, isError) { const t = document.getElementById("toast"); t.textContent = msg; t.className = isError ? "error" : "ok"; if (toastTimer) clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = "hidden"; }, 5000); }
 	function formatBytes(n) { if (!n || n < 0) return "0 B"; if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB"; if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB"; if (n >= 1024) return (n / 1024).toFixed(1) + " KB"; return n + " B"; }
 	function formatEta(s) { if (s >= 3600) return Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m"; if (s >= 60) return Math.floor(s / 60) + "m " + (s % 60) + "s"; return s + "s"; }
-	document.getElementById("deleteDisk").addEventListener("change", e => document.getElementById("diskWarn").classList.toggle("hidden", !e.target.checked));
-	document.getElementById("autoInstall").addEventListener("change", e => send({ type: "setAutoInstall", value: e.target.checked }));
-	document.getElementById("overlay").addEventListener("mousedown", e => { if (e.target === e.currentTarget) closePopup(); });
+
+	// ===== Search + sort wiring (homepage cards & Download Docs list) =====
+	document.getElementById("homeSearchInput").addEventListener("input", e => { homeSearchTerm = e.target.value; renderCards(); });
 	document.getElementById("searchInput").addEventListener("input", e => { searchTerm = e.target.value; renderGroups(); });
 
+	const homeSortBtn = document.getElementById("homeSortBtn");
+	const homeSortMenu = document.getElementById("homeSortMenu");
 	const sortBtn = document.getElementById("sortBtn");
 	const sortMenu = document.getElementById("sortMenu");
 	function markSortActive() {
+		homeSortBtn.classList.toggle("active", homeSortMode !== "none");
+		homeSortMenu.querySelectorAll(".sortOpt").forEach(o => o.classList.toggle("active", o.dataset.mode === homeSortMode));
 		sortBtn.classList.toggle("active", sortMode !== "none");
 		sortMenu.querySelectorAll(".sortOpt").forEach(o => o.classList.toggle("active", o.dataset.mode === sortMode));
 	}
-	sortBtn.addEventListener("click", e => { e.stopPropagation(); sortMenu.classList.toggle("hidden"); markSortActive(); });
-	sortMenu.querySelectorAll(".sortOpt").forEach(opt => {
-		opt.addEventListener("click", e => {
-			e.stopPropagation();
-			sortMode = opt.dataset.mode;
-			sortMenu.classList.add("hidden");
-			markSortActive();
-			renderGroups();
-		});
-	});
-	document.addEventListener("click", () => { sortMenu.classList.add("hidden"); });
+	homeSortBtn.addEventListener("click", e => { e.stopPropagation(); sortMenu.classList.add("hidden"); homeSortMenu.classList.toggle("hidden"); markSortActive(); });
+	homeSortMenu.querySelectorAll(".sortOpt").forEach(opt => opt.addEventListener("click", e => {
+		e.stopPropagation(); homeSortMode = opt.dataset.mode; homeSortMenu.classList.add("hidden"); markSortActive(); renderCards();
+	}));
+	sortBtn.addEventListener("click", e => { e.stopPropagation(); homeSortMenu.classList.add("hidden"); sortMenu.classList.toggle("hidden"); markSortActive(); });
+	sortMenu.querySelectorAll(".sortOpt").forEach(opt => opt.addEventListener("click", e => {
+		e.stopPropagation(); sortMode = opt.dataset.mode; sortMenu.classList.add("hidden"); markSortActive(); renderGroups();
+	}));
+	document.addEventListener("click", () => { homeSortMenu.classList.add("hidden"); sortMenu.classList.add("hidden"); });
+	markSortActive();
+
+	document.getElementById("deleteDisk").addEventListener("change", e => document.getElementById("diskWarn").classList.toggle("hidden", !e.target.checked));
+	document.getElementById("autoInstall").addEventListener("change", e => send({ type: "setAutoInstall", value: e.target.checked }));
+	document.getElementById("overlay").addEventListener("mousedown", e => { if (e.target === e.currentTarget) closePopup(); });
 	document.addEventListener("keydown", e => {
 		if (e.key !== "Escape") return;
 		if (!document.getElementById("overlay").classList.contains("hidden")) { closePopup(); return; }
+		if (!homeSortMenu.classList.contains("hidden")) { homeSortMenu.classList.add("hidden"); return; }
 		if (!sortMenu.classList.contains("hidden")) { sortMenu.classList.add("hidden"); return; }
-		const si = document.getElementById("searchInput");
-		if (document.activeElement === si) { si.value = ""; searchTerm = ""; renderGroups(); si.blur(); return; }
+		const hs = document.getElementById("homeSearchInput"), ls = document.getElementById("searchInput");
+		if (document.activeElement === hs) { hs.value = ""; homeSearchTerm = ""; renderCards(); hs.blur(); return; }
+		if (document.activeElement === ls) { ls.value = ""; searchTerm = ""; renderGroups(); ls.blur(); return; }
 		goBack();
 	});
 </script>
