@@ -96,6 +96,7 @@ internal sealed partial class WebView {
 				await PushMetaAsync();
 				await PushTitleThemeAsync();
 				await PushSidebarThemeAsync();
+				await PushToggleThemeAsync();
 				break;
 			}
 		}

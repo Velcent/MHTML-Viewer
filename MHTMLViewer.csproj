@@ -1,9 +1,9 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<Version>2.26.12180</Version>
-		<FileVersion>2.26.12180</FileVersion>
-		<InformationalVersion>2.26.12180</InformationalVersion>
+		<Version>2.26.12181</Version>
+		<FileVersion>2.26.12181</FileVersion>
+		<InformationalVersion>2.26.12181</InformationalVersion>
 		<Description>A simple MHTML viewer using WebView2 (Windows) and Android WebView (Android).</Description>
 		<OutputType>Exe</OutputType>
 		<TargetFrameworks>net11.0-windows;net11.0;net11.0-android</TargetFrameworks>
@@ -36,7 +36,7 @@
 		<SupportedOSPlatformVersion>30</SupportedOSPlatformVersion>
 		<ApplicationId>com.velcent.MHTMLViewer</ApplicationId>
 		<ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
-		<ApplicationVersion>22612180</ApplicationVersion>
+		<ApplicationVersion>22612181</ApplicationVersion>
 		<AndroidManifest>src\Android\AndroidManifest.xml</AndroidManifest>
 		<AndroidPackageFormat>apk</AndroidPackageFormat>
 		<RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>

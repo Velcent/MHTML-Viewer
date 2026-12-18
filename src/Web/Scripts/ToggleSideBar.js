@@ -8,6 +8,14 @@
 	const style = document.createElement('style');
 	style.textContent = `
 		.sidebarHandle {
+			/* Palet dark — sinkron dengan SideBar.html */
+			--sh-resize: #39525a;
+			--sh-bg: #2a2a30;
+			--sh-text: #ddd;
+			--sh-border: #34363b;
+			--sh-border2: #444;
+			--sh-btn-hover: #343a45;
+			--sh-shadow: rgba(0,0,0,.24);
 			position: fixed;
 			top: 0;
 			left: -2px;
@@ -18,8 +26,18 @@
 			background: transparent;
 		}
 
+		.sidebarHandle[data-theme="light"] {
+			--sh-resize: #8fc6ea;
+			--sh-bg: #e8ebf1;
+			--sh-text: #1d2129;
+			--sh-border: #d9dde5;
+			--sh-border2: #c3c9d4;
+			--sh-btn-hover: #dfe3ea;
+			--sh-shadow: rgba(30,34,42,.18);
+		}
+
 		.sidebarHandle:hover {
-			background: #39525a;
+			background: var(--sh-resize);
 		}
 
 		.sidebarHandle a {
@@ -32,22 +50,23 @@
 			display: flex;
 			align-items: center;
 			justify-content: center;
-			background: #24272d;
-			color: #d7dbe2;
-			border: 1px solid #3d4148;
-			border-right-color: #4a5058;
+			background: var(--sh-bg);
+			color: var(--sh-text);
+			border: 1px solid var(--sh-border);
+			border-right-color: var(--sh-border2);
 			border-radius: 8px;
 			cursor: pointer;
-			box-shadow: 0 8px 18px rgba(0,0,0,.24);
+			box-shadow: 0 8px 18px var(--sh-shadow);
 			text-decoration: none;
 			line-height: 1;
 			font-size: 18px;
 			padding: 0;
+			transition: background-color .15s ease, border-color .15s ease, color .15s ease;
 		}
 
 		.sidebarHandle a:hover {
-			background: #303640;
-			border-color: #59616c;
+			background: var(--sh-btn-hover);
+			border-color: var(--sh-border2);
 		}
 
 		.sidebarHandle a svg {
@@ -68,4 +87,17 @@
 
 	handle.appendChild(btn);
 	document.body.appendChild(handle);
+
+	let themeMode = 'system';
+	const themeMq = window.matchMedia('(prefers-color-scheme: light)');
+	function applyTheme() {
+		const light = themeMode === 'light' || (themeMode === 'system' && themeMq.matches);
+		handle.setAttribute('data-theme', light ? 'light' : 'dark');
+	}
+	window.setSidebarHandleTheme = function(mode) {
+		themeMode = (mode === 'light' || mode === 'dark') ? mode : 'system';
+		applyTheme();
+	};
+	themeMq.addEventListener('change', () => { if (themeMode === 'system') applyTheme(); });
+	applyTheme();
 })();

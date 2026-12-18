@@ -220,6 +220,11 @@ internal sealed partial class WebView : IDisposable {
 		string json = JsonSerializer.Serialize(State.Current.Theme, AppJsonContext.Default.String);
 		try { await navWeb.ExecuteScriptAsync($"setTheme({json});"); } catch { }
 	}
+	async Task PushToggleThemeAsync() {
+		if (viewerWeb == null) return;
+		string json = JsonSerializer.Serialize(State.Current.Theme, AppJsonContext.Default.String);
+		try { await viewerWeb.ExecuteScriptAsync($"if (typeof setSidebarHandleTheme === 'function') setSidebarHandleTheme({json});"); } catch { }
+	}
 	static string FixTitleArrows(string html) => html.Replace("\u2b9e", TitleSepSvg).Replace("\u2b9f", TitleSepSvg);
 
 	async Task UpdateJsTitle(bool animate = true) {
@@ -303,6 +308,7 @@ internal sealed partial class WebView : IDisposable {
 	async Task InjectToggleButton() {
 		await viewerWeb!.ExecuteScriptAsync(EmbeddedResourceLoader.LoadText(ToggleSidebarRes));
 		await UpdateToggleSidebar();
+		await PushToggleThemeAsync();
 	}
 	async Task InjectEpicSwitch() {
 		List<SwitchVariantOption> options = BuildSwitchVariantOptions(currentFilePath);
