@@ -36,20 +36,10 @@ internal static class AppUpdateService {
 	public static Task<AppUpdateInfo?> CheckAsync(string currentVersion, CancellationToken ct)
 		=> CheckCoreAsync(currentVersion, requireNewer: true, ct);
 
-	/// <summary>
-	/// Versi terbaru = tag v* tertinggi di halaman HTML releases.
-	/// Size + SHA-256 = manifest.json release itu via URL.
-	/// Tanpa manifest / tanpa entri MSI/APK di manifest = tidak ada info update.
-	/// </summary>
 	static async Task<AppUpdateInfo?> CheckCoreAsync(string currentVersion, bool requireNewer, CancellationToken ct) {
-		List<string> tags = await DownloadCatalog.ListReleaseTagsAsync(ct);
-		string? bestTag = null;
-		Version? bestVersion = null;
-		foreach (string tag in tags) {
-			if (!AppTagPattern.IsMatch(tag)) continue;
-			Version version = NormalizeVersion(tag);
-			if (bestVersion == null || version > bestVersion) { bestVersion = version; bestTag = tag; }
-		}
+		string? bestTag = await DownloadCatalog.GetLatestReleaseTagAsync(ct);
+		if (bestTag == null || !AppTagPattern.IsMatch(bestTag))
+			bestTag = await FindBestAppTagAsync(ct);
 		if (bestTag == null) return null;
 		string versionText = bestTag.TrimStart('v', 'V');
 		if (requireNewer && !IsNewer(versionText, currentVersion)) return null;
@@ -60,6 +50,18 @@ internal static class AppUpdateService {
 			string.Equals(p.Name, MsiAssetName, StringComparison.OrdinalIgnoreCase));
 		if (part == null) return null;
 		return new AppUpdateInfo(versionText, bestTag, DownloadCatalog.AssetUrl(bestTag, part.Name), part.Size, part.Sha256);
+	}
+
+	static async Task<string?> FindBestAppTagAsync(CancellationToken ct) {
+		List<string> tags = await DownloadCatalog.ListReleaseTagsAsync(ct);
+		string? bestTag = null;
+		Version? bestVersion = null;
+		foreach (string tag in tags) {
+			if (!AppTagPattern.IsMatch(tag)) continue;
+			Version version = NormalizeVersion(tag);
+			if (bestVersion == null || version > bestVersion) { bestVersion = version; bestTag = tag; }
+		}
+		return bestTag;
 	}
 
 	static string PackageFileName(string version) =>

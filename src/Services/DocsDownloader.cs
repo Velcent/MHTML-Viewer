@@ -28,6 +28,7 @@ internal sealed class DocsDownloader {
 	const int CatalogPollMs = 5_000;
 
 	internal static readonly HttpClient Http = CreateClient();
+	internal static readonly HttpClient HttpNoRedirect = CreateClient(allowRedirect: false);
 
 	readonly DownloadCatalogEntry entry;
 	readonly string dataDir;
@@ -202,16 +203,19 @@ internal sealed class DocsDownloader {
 		}
 	}
 
-	static HttpClient CreateClient() {
+	static HttpClient CreateClient(bool allowRedirect = true) {
 		var handler = new SocketsHttpHandler {
-			AllowAutoRedirect = true,
-			AutomaticDecompression = DecompressionMethods.None,
+			AllowAutoRedirect = allowRedirect,
+			AutomaticDecompression = DecompressionMethods.All,
 			ConnectTimeout = TimeSpan.FromSeconds(20),
 			PooledConnectionLifetime = TimeSpan.FromMinutes(10),
-			MaxConnectionsPerServer = MaxParallelParts + 2
+			MaxConnectionsPerServer = 16,
+			EnableMultipleHttp2Connections = true
 		};
 		var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
 		client.DefaultRequestHeaders.UserAgent.ParseAdd("MHTMLViewer");
+		client.DefaultRequestVersion = HttpVersion.Version20;
+		client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrHigher;
 		return client;
 	}
 

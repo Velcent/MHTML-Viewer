@@ -7,17 +7,9 @@ internal enum CatalogFetchStatus { Ok, Offline, NoData }
 internal sealed record CatalogFetchResult(CatalogFetchStatus Status, DownloadCatalogEntry? Entry);
 internal enum ManifestFetchStatus { Ok, Missing, Offline }
 internal sealed record ManifestFetchResult(ManifestFetchStatus Status, ReleaseManifest? Manifest);
-
-/// <summary>Definisi grup: pattern tag, id folder, nama tampilan, dan parent (nesting UI).</summary>
 internal sealed record CatalogGroupDef(string Pattern, string Id, string Name, string? ParentId = null);
 
-/// <summary>
-/// Katalog download dari release GitHub — 100% URL langsung, tanpa REST API.
-/// Tiap grup punya nama tampilan (bukan tag dengan '-' jadi spasi) dan bisa nesting.
-/// Size + SHA-256 dari manifest.json; ikon dari release versi terbaru (svg didahulukan).
-/// </summary>
 internal static class DownloadCatalog {
-	// Tambah entri di sini untuk koleksi baru. ParentId membuat nesting di halaman Download Docs.
 	public static readonly CatalogGroupDef[] GroupDefs = {
 		new("UE-Docs-*", "UE-Docs", "Unreal Engine"),
 		new("PCGEx-*", "PCGEx", "PCGEx", "UE-Docs"),
@@ -30,13 +22,17 @@ internal static class DownloadCatalog {
 	const string RepoUrl = "https://github.com/Velcent/MHTML-Viewer";
 	const string ReleasesPageUrl = RepoUrl + "/releases";
 	const string ReleaseDownloadBase = RepoUrl + "/releases/download/";
+	const string LatestReleaseUrl = RepoUrl + "/releases/latest";
+	const string TagPathMarker = "/releases/tag/";
+	const int PageBatchSize = 4;
+	const int TagProbeConcurrency = 6;
 	const int MaxReleasePages = 20;
 	const long TagListTtlMs = 60_000;
 
 	static readonly Regex AssetNamePattern = new(@"^data\.7z(\.\d{3})?$", RegexOptions.IgnoreCase);
 	static readonly Regex TagLinkPattern = new(@"href=""/Velcent/MHTML-Viewer/releases/tag/([^""?#]+)""", RegexOptions.IgnoreCase);
 	static readonly Regex SafeTagPattern = new(@"^[A-Za-z0-9._-]+$");
-	static readonly string[] MaintenanceNames = { "MAINTENANCE", "MAINTENANCE_" };
+	static readonly string[] MaintenanceNames = { "MAINTENANCE" };
 
 	static List<DownloadCatalogEntry> entries = new();
 	static int isRefreshing;
@@ -64,7 +60,6 @@ internal static class DownloadCatalog {
 	public static string AssetUrl(string tag, string name) =>
 		ReleaseDownloadBase + Uri.EscapeDataString(tag) + "/" + Uri.EscapeDataString(name);
 
-	/// <summary>Resolve tag -&gt; grup + versi. Prefix terpanjang menang (PCGEx vs UE-Docs).</summary>
 	public static (string GroupId, string Version, string Name, string? ParentId)? ResolveTag(string tag) {
 		if (string.IsNullOrWhiteSpace(tag)) return null;
 		CatalogGroupDef? best = null; int bestLen = -1;
@@ -88,23 +83,56 @@ internal static class DownloadCatalog {
 				return tagListCache;
 			var tags = new List<string>();
 			var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-			for (int page = 1; page <= MaxReleasePages; page++) {
+			// Halaman diambil paralel per batch; berhenti begitu ada halaman tanpa tag baru
+			for (int first = 1; first <= MaxReleasePages; first += PageBatchSize) {
 				ct.ThrowIfCancellationRequested();
-				using var request = new HttpRequestMessage(HttpMethod.Get, ReleasesPageUrl + "?page=" + page + "&cb=" + Environment.TickCount64);
-				request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
-				using HttpResponseMessage response = await DocsDownloader.Http.SendAsync(request, ct);
-				if (!response.IsSuccessStatusCode) throw new IOException("GitHub releases page returned HTTP " + (int)response.StatusCode);
-				string html = await response.Content.ReadAsStringAsync(ct);
-				int before = seen.Count;
-				foreach (Match m in TagLinkPattern.Matches(html)) {
-					string tag = Uri.UnescapeDataString(m.Groups[1].Value);
-					if (SafeTagPattern.IsMatch(tag) && seen.Add(tag)) tags.Add(tag);
+				int count = Math.Min(PageBatchSize, MaxReleasePages - first + 1);
+				string[][] pages = await Task.WhenAll(
+					Enumerable.Range(first, count).Select(p => FetchReleasePageTagsAsync(p, ct)));
+				bool done = false;
+				foreach (string[] pageTags in pages) {
+					int before = seen.Count;
+					foreach (string tag in pageTags)
+						if (seen.Add(tag)) tags.Add(tag);
+					if (seen.Count == before) { done = true; break; }
 				}
-				if (seen.Count == before) break;
+				if (done) break;
 			}
 			tagListCache = tags; tagListCachedAt = Environment.TickCount64;
 			return tags;
 		} finally { tagListLock.Release(); }
+	}
+
+	static async Task<string[]> FetchReleasePageTagsAsync(int page, CancellationToken ct) {
+		using var request = new HttpRequestMessage(HttpMethod.Get, ReleasesPageUrl + "?page=" + page + "&cb=" + Environment.TickCount64);
+		request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+		using HttpResponseMessage response = await DocsDownloader.Http.SendAsync(request, ct);
+		if (!response.IsSuccessStatusCode) throw new IOException("GitHub releases page returned HTTP " + (int)response.StatusCode);
+		string html = await response.Content.ReadAsStringAsync(ct);
+		var tags = new List<string>();
+		foreach (Match m in TagLinkPattern.Matches(html)) {
+			string tag = Uri.UnescapeDataString(m.Groups[1].Value);
+			if (SafeTagPattern.IsMatch(tag)) tags.Add(tag);
+		}
+		return tags.ToArray();
+	}
+
+	public static async Task<string?> GetLatestReleaseTagAsync(CancellationToken ct) {
+		try {
+			using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+			cts.CancelAfter(TimeSpan.FromSeconds(15));
+			using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseUrl);
+			request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+			using HttpResponseMessage response = await DocsDownloader.HttpNoRedirect.SendAsync(
+				request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+			string? location = response.Headers.Location?.ToString();
+			if (location == null) return null;
+			int i = location.IndexOf(TagPathMarker, StringComparison.OrdinalIgnoreCase);
+			if (i < 0) return null;
+			string tag = Uri.UnescapeDataString(location[(i + TagPathMarker.Length)..].Split('?', '#')[0]);
+			return SafeTagPattern.IsMatch(tag) ? tag : null;
+		} catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+		catch { return null; }
 	}
 
 	public static async Task<ManifestFetchResult> FetchManifestAsync(string tag, CancellationToken ct) {
@@ -130,43 +158,64 @@ internal static class DownloadCatalog {
 			p.Size > 0 && p.Sha256.Length == 64 && p.Sha256.All(Uri.IsHexDigit));
 
 	public static async Task<bool?> IsMaintenancePresentAsync(string tag, CancellationToken ct) {
-		bool anyUnknown = false;
-		foreach (string name in MaintenanceNames) {
-			try {
-				using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-				cts.CancelAfter(TimeSpan.FromSeconds(15));
-				string url = ReleaseDownloadBase + Uri.EscapeDataString(tag) + "/" + name + "?cb=" + Environment.TickCount64;
-				using var request = new HttpRequestMessage(HttpMethod.Head, url);
-				request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
-				using HttpResponseMessage response = await DocsDownloader.Http.SendAsync(request, cts.Token);
-				if (response.StatusCode == HttpStatusCode.NotFound) continue;
-				if (response.IsSuccessStatusCode) return true;
-				anyUnknown = true;
-			} catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-			catch { anyUnknown = true; }
-		}
-		return anyUnknown ? null : false;
+		bool?[] results = await Task.WhenAll(MaintenanceNames.Select(name => ProbeMaintenanceAsync(tag, name, ct)));
+		if (results.Any(r => r == true)) return true;
+		return results.Any(r => r == null) ? null : false;
+	}
+
+	static async Task<bool?> ProbeMaintenanceAsync(string tag, string name, CancellationToken ct) {
+		try {
+			using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+			cts.CancelAfter(TimeSpan.FromSeconds(15));
+			string url = ReleaseDownloadBase + Uri.EscapeDataString(tag) + "/" + name + "?cb=" + Environment.TickCount64;
+			using var request = new HttpRequestMessage(HttpMethod.Head, url);
+			request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+			using HttpResponseMessage response = await DocsDownloader.Http.SendAsync(request, cts.Token);
+			if (response.StatusCode == HttpStatusCode.NotFound) return false;
+			if (response.IsSuccessStatusCode) return true;
+			return null;
+		} catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+		catch { return null; }
 	}
 
 	public static async Task<bool> RefreshAsync(CancellationToken ct) {
 		if (Interlocked.CompareExchange(ref isRefreshing, 1, 0) != 0) return false;
 		try {
 			List<string> tags = await ListReleaseTagsAsync(ct, fresh: true);
-			var resolved = new List<DownloadCatalogEntry>();
-			foreach (string tag in tags) {
-				if (ResolveTag(tag) == null) continue;
-				CatalogFetchResult result = await FetchEntryAsync(tag, ct);
-				if (result.Status == CatalogFetchStatus.Offline) return false;
-				if (result.Status == CatalogFetchStatus.Ok && result.Entry != null) resolved.Add(result.Entry);
+			string[] docTags = tags.Where(t => ResolveTag(t) != null).ToArray();
+			if (docTags.Length == 0) return false;
+
+			var results = new CatalogFetchResult?[docTags.Length];
+			int offline = 0;
+			using (var workCts = CancellationTokenSource.CreateLinkedTokenSource(ct)) {
+				try {
+					await Parallel.ForEachAsync(Enumerable.Range(0, docTags.Length),
+						new ParallelOptions { MaxDegreeOfParallelism = TagProbeConcurrency, CancellationToken = workCts.Token },
+						async (i, token) => {
+							CatalogFetchResult result = await FetchEntryAsync(docTags[i], token);
+							if (result.Status == CatalogFetchStatus.Offline) {
+								Interlocked.Exchange(ref offline, 1);
+								workCts.Cancel();
+								return;
+							}
+							results[i] = result;
+						});
+				} catch (OperationCanceledException) when (!ct.IsCancellationRequested) { /* offline */ }
 			}
+			if (Volatile.Read(ref offline) != 0) return false;
+
+			List<DownloadCatalogEntry> resolved = results
+				.Where(r => r is { Status: CatalogFetchStatus.Ok, Entry: not null })
+				.Select(r => r!.Entry!).ToList();
 			if (resolved.Count == 0) return false;
 			entries = resolved.OrderByDescending(e => e.Id, new NaturalComparer()).ToList();
 			SaveCache();
-			// Ikon tiap grup dari versi terbaru (best-effort, tidak menggagalkan refresh).
-			foreach (var g in entries.GroupBy(e => e.GroupId)) {
-				var latest = g.OrderByDescending(e => e.Version, new NaturalComparer()).First();
-				try { await EnsureGroupIconAsync(g.Key, latest.Id, ct); } catch { }
-			}
+			await Parallel.ForEachAsync(entries.GroupBy(e => e.GroupId),
+				new ParallelOptions { MaxDegreeOfParallelism = TagProbeConcurrency, CancellationToken = ct },
+				async (g, token) => {
+					var latest = g.OrderByDescending(e => e.Version, new NaturalComparer()).First();
+					try { await EnsureGroupIconAsync(g.Key, latest.Id, token); } catch { }
+				});
 			return true;
 		} catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
 		catch { return false; }
@@ -176,14 +225,17 @@ internal static class DownloadCatalog {
 	public static async Task<CatalogFetchResult> FetchEntryAsync(string id, CancellationToken ct) {
 		var r = ResolveTag(id);
 		if (r == null) return new(CatalogFetchStatus.NoData, null);
-		bool? maintenance = await IsMaintenancePresentAsync(id, ct);
+		Task<bool?> maintenanceTask = IsMaintenancePresentAsync(id, ct);
+		Task<ManifestFetchResult> manifestTask = FetchManifestAsync(id, ct);
+		await Task.WhenAll(maintenanceTask, manifestTask); // keduanya menelan error non-cancel
+		bool? maintenance = maintenanceTask.Result;
 		if (maintenance == null) return new(CatalogFetchStatus.Offline, null);
-		ManifestFetchResult result = await FetchManifestAsync(id, ct);
+		ManifestFetchResult result = manifestTask.Result;
 		if (result.Status == ManifestFetchStatus.Offline) return new(CatalogFetchStatus.Offline, null);
 		List<DownloadPart> parts = result.Manifest == null ? new()
 			: result.Manifest.Parts.Where(p => AssetNamePattern.IsMatch(p.Name))
-				.OrderBy(p => p.Name, StringComparer.Ordinal)
-				.Select(p => new DownloadPart(AssetUrl(id, p.Name), p.Size, p.Sha256)).ToList();
+			.OrderBy(p => p.Name, StringComparer.Ordinal)
+			.Select(p => new DownloadPart(AssetUrl(id, p.Name), p.Size, p.Sha256)).ToList();
 		if (parts.Count == 0)
 			return maintenance == true
 				? new(CatalogFetchStatus.Ok, new DownloadCatalogEntry(id, r.Value.GroupId, r.Value.Version, r.Value.Name, parts, true))
@@ -200,7 +252,6 @@ internal static class DownloadCatalog {
 	public static DownloadCatalogEntry? Find(string id) =>
 		entries.FirstOrDefault(e => e.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
 
-	/// <summary>Bangun pohon grup nesting untuk halaman Download Docs (ikon dari file lokal).</summary>
 	public static List<CatalogGroup> BuildGroups() {
 		var byGroup = entries.GroupBy(e => e.GroupId).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
 		CatalogGroup? Build(CatalogGroupDef def) {
@@ -213,7 +264,6 @@ internal static class DownloadCatalog {
 		return GroupDefs.Where(d => d.ParentId == null).Select(Build).Where(x => x != null).Cast<CatalogGroup>().ToList();
 	}
 
-	/// <summary>Data URI ikon grup dari file lokal (svg didahulukan). Tanpa network.</summary>
 	public static string? ReadGroupIconDataUri(string groupId) {
 		try {
 			string dir = DocsRegistry.DownloadGroupDir(groupId);
@@ -225,7 +275,6 @@ internal static class DownloadCatalog {
 		return null;
 	}
 
-	/// <summary>Ambil ikon dari release versi terbaru, simpan di folder grup. svg lalu png.</summary>
 	public static async Task EnsureGroupIconAsync(string groupId, string latestTag, CancellationToken ct) {
 		string dir = DocsRegistry.DownloadGroupDir(groupId);
 		Directory.CreateDirectory(dir);

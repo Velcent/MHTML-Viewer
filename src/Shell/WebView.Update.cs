@@ -103,7 +103,7 @@ internal sealed partial class WebView {
 
 	async Task RefreshDownloadCatalogAsync(bool manual) {
 		try {
-			using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+			using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 			if (await DownloadCatalog.RefreshAsync(cts.Token)) {
 				RebindDownloadJobEntries();
 				RefreshDocsUpdates();
