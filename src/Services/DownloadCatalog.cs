@@ -12,7 +12,7 @@ internal sealed record CatalogGroupDef(string Pattern, string Id, string Name, s
 internal static class DownloadCatalog {
 	public static readonly CatalogGroupDef[] GroupDefs = {
 		new("UE-Docs-*", "UE-Docs", "Unreal Engine"),
-		new("PCGEx-*", "PCGEx", "PCGEx", "UE-Docs"),
+		new("PCGEx-Docs-*", "PCGEx-Docs", "PCGEx", "UE-Docs"),
 		new("Unity-Docs-*", "Unity-Docs", "Unity Engine"),
 		new("Godot-Docs-*", "Godot-Docs", "Godot Engine"),
 		new("Blender-Docs-*", "Blender-Docs", "Blender"),
@@ -24,10 +24,9 @@ internal static class DownloadCatalog {
 	const string ReleaseDownloadBase = RepoUrl + "/releases/download/";
 	const string LatestReleaseUrl = RepoUrl + "/releases/latest";
 	const string TagPathMarker = "/releases/tag/";
-	const int PageBatchSize = 4;
 	const int TagProbeConcurrency = 6;
-	const int MaxReleasePages = 20;
-	const long TagListTtlMs = 60_000;
+	const int MaxQueryPages = 10;
+	static readonly Regex ResultCountPattern = new(@"([\d,]+)\s+releases?\s+found", RegexOptions.IgnoreCase);
 
 	static readonly Regex AssetNamePattern = new(@"^data\.7z(\.\d{3})?$", RegexOptions.IgnoreCase);
 	static readonly Regex TagLinkPattern = new(@"href=""/Velcent/MHTML-Viewer/releases/tag/([^""?#]+)""", RegexOptions.IgnoreCase);
@@ -36,10 +35,6 @@ internal static class DownloadCatalog {
 
 	static List<DownloadCatalogEntry> entries = new();
 	static int isRefreshing;
-	static readonly SemaphoreSlim tagListLock = new(1, 1);
-	static List<string>? tagListCache;
-	static long tagListCachedAt;
-
 	public static List<DownloadCatalogEntry> Entries => entries;
 	static string CachePath => Path.Combine(AppPaths.TempDirectory, "download-catalog.json");
 
@@ -75,64 +70,46 @@ internal static class DownloadCatalog {
 		string version = best.Pattern.EndsWith('*') ? tag[p.Length..] : string.Empty;
 		return (best.Id, version, best.Name, best.ParentId);
 	}
-
-	public static async Task<List<string>> ListReleaseTagsAsync(CancellationToken ct, bool fresh = false) {
-		await tagListLock.WaitAsync(ct);
-		try {
-			if (!fresh && tagListCache != null && Environment.TickCount64 - tagListCachedAt < TagListTtlMs)
-				return tagListCache;
-			var tags = new List<string>();
-			var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-			// Halaman diambil paralel per batch; berhenti begitu ada halaman tanpa tag baru
-			for (int first = 1; first <= MaxReleasePages; first += PageBatchSize) {
-				ct.ThrowIfCancellationRequested();
-				int count = Math.Min(PageBatchSize, MaxReleasePages - first + 1);
-				string[][] pages = await Task.WhenAll(
-					Enumerable.Range(first, count).Select(p => FetchReleasePageTagsAsync(p, ct)));
-				bool done = false;
-				foreach (string[] pageTags in pages) {
-					int before = seen.Count;
-					foreach (string tag in pageTags)
-						if (seen.Add(tag)) tags.Add(tag);
-					if (seen.Count == before) { done = true; break; }
-				}
-				if (done) break;
-			}
-			tagListCache = tags; tagListCachedAt = Environment.TickCount64;
-			return tags;
-		} finally { tagListLock.Release(); }
-	}
-
-	static async Task<string[]> FetchReleasePageTagsAsync(int page, CancellationToken ct) {
-		using var request = new HttpRequestMessage(HttpMethod.Get, ReleasesPageUrl + "?page=" + page + "&cb=" + Environment.TickCount64);
-		request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
-		using HttpResponseMessage response = await DocsDownloader.Http.SendAsync(request, ct);
-		if (!response.IsSuccessStatusCode) throw new IOException("GitHub releases page returned HTTP " + (int)response.StatusCode);
-		string html = await response.Content.ReadAsStringAsync(ct);
+	public static async Task<List<string>> ListDocsTagsAsync(CancellationToken ct) {
 		var tags = new List<string>();
-		foreach (Match m in TagLinkPattern.Matches(html)) {
-			string tag = Uri.UnescapeDataString(m.Groups[1].Value);
-			if (SafeTagPattern.IsMatch(tag)) tags.Add(tag);
-		}
-		return tags.ToArray();
-	}
-
-	public static async Task<string?> GetLatestReleaseTagAsync(CancellationToken ct) {
-		try {
-			using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-			cts.CancelAfter(TimeSpan.FromSeconds(15));
-			using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseUrl);
+		var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		for (int page = 1; page <= MaxQueryPages; page++) {
+			ct.ThrowIfCancellationRequested();
+			string url = ReleasesPageUrl + "?q=Docs&page=" + page + "&cb=" + Environment.TickCount64;
+			using var request = new HttpRequestMessage(HttpMethod.Get, url);
 			request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
-			using HttpResponseMessage response = await DocsDownloader.HttpNoRedirect.SendAsync(
-				request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
-			string? location = response.Headers.Location?.ToString();
-			if (location == null) return null;
-			int i = location.IndexOf(TagPathMarker, StringComparison.OrdinalIgnoreCase);
-			if (i < 0) return null;
-			string tag = Uri.UnescapeDataString(location[(i + TagPathMarker.Length)..].Split('?', '#')[0]);
-			return SafeTagPattern.IsMatch(tag) ? tag : null;
-		} catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-		catch { return null; }
+			using HttpResponseMessage response = await DocsDownloader.Http.SendAsync(request, ct);
+			if (!response.IsSuccessStatusCode) throw new IOException("GitHub releases query returned HTTP " + (int)response.StatusCode);
+			string html = await response.Content.ReadAsStringAsync(ct);
+			int before = seen.Count;
+			foreach (Match m in TagLinkPattern.Matches(html)) {
+				string tag = Uri.UnescapeDataString(m.Groups[1].Value);
+				if (SafeTagPattern.IsMatch(tag) && seen.Add(tag) && ResolveTag(tag) != null) tags.Add(tag);
+			}
+			if (seen.Count == before) break;
+			Match count = ResultCountPattern.Match(html);
+			if (count.Success && int.TryParse(count.Groups[1].Value.Replace(",", ""), out int total) && seen.Count >= total) break;
+		}
+		return tags;
+	}
+	public static async Task<string?> GetLatestReleaseTagAsync(CancellationToken ct) {
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		cts.CancelAfter(TimeSpan.FromSeconds(15));
+		using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseUrl);
+		request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+		using HttpResponseMessage response = await DocsDownloader.HttpNoRedirect.SendAsync(
+			request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+		if (response.StatusCode == HttpStatusCode.NotFound) return null; // belum ada release
+		string? location = response.Headers.Location?.ToString();
+		if (location == null) {
+			if (!response.IsSuccessStatusCode)
+				throw new IOException("GitHub /releases/latest returned HTTP " + (int)response.StatusCode);
+			return null;
+		}
+		int i = location.IndexOf(TagPathMarker, StringComparison.OrdinalIgnoreCase);
+		if (i < 0) return null;
+		string tag = Uri.UnescapeDataString(location[(i + TagPathMarker.Length)..].Split('?', '#')[0]);
+		return SafeTagPattern.IsMatch(tag) ? tag : null;
 	}
 
 	public static async Task<ManifestFetchResult> FetchManifestAsync(string tag, CancellationToken ct) {
@@ -181,8 +158,8 @@ internal static class DownloadCatalog {
 	public static async Task<bool> RefreshAsync(CancellationToken ct) {
 		if (Interlocked.CompareExchange(ref isRefreshing, 1, 0) != 0) return false;
 		try {
-			List<string> tags = await ListReleaseTagsAsync(ct, fresh: true);
-			string[] docTags = tags.Where(t => ResolveTag(t) != null).ToArray();
+			List<string> tags = await ListDocsTagsAsync(ct);
+			string[] docTags = tags.ToArray();
 			if (docTags.Length == 0) return false;
 
 			var results = new CatalogFetchResult?[docTags.Length];

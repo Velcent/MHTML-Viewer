@@ -22,9 +22,9 @@ A simple mhtml viewer for offline documentation.
 - Put captured `.mhtml`, `.mht`, or related local `.html` files under `mhtml/`.
 - Optional offline asset mappings are read from `assets/mhtml-uuid.tsv`.
 - Collections can also be packed as `data/data.7z` (or split `data.7z.001…` volumes) and are read directly without extraction; folders beside the exe are auto-discovered.
-- In-app collection downloads are stored under `download/` with a `data.json` manifest (sizes + SHA-256).
-- Runtime state and WebView2 user data are stored under the system temp directory in `MHTMLViewer/`.
-- On Android the workspace defaults to `/storage/emulated/0/MHTMLViewer`; runtime state lives in the app cache.
+- In-app collection downloads are stored under `download/` with a `data.json`.
+- Windows state and WebView2 user data are stored under the system temp directory in `MHTMLViewer/`.
+- On Android the workspace defaults to `/storage/emulated/0/MHTMLViewer`, state lives in the app cache.
 
 ## Build
 - Windows
@@ -38,10 +38,12 @@ dotnet workload install android
 dotnet publish -c Release -f net11.0-android -r android-arm64 -o publish\android-arm64
 ```
 
-## Collections
-- [UnrealEngine 5.9 Documentation](https://github.com/Velcent/MHTML-Viewer/releases/tag/UE-Docs-5.9)
-- [Unity 6.7 Documentation](https://github.com/Velcent/MHTML-Viewer/releases/tag/Unity-Docs-6.7)
-- [Blender 5.3 Documentation](https://github.com/Velcent/MHTML-Viewer/releases/tag/Blender-Docs-5.3)
+## Documentation Collections
+- [Unreal Engine](https://github.com/Velcent/MHTML-Viewer/releases?q=UE-Docs)
+- [Unity](https://github.com/Velcent/MHTML-Viewer/releases?q=Unity-Docs)
+- [Godot](https://github.com/Velcent/MHTML-Viewer/releases?q=Godot-Docs)
+- [Blender](https://github.com/Velcent/MHTML-Viewer/releases?q=Blender-Docs)
+  - [ND Blender Addon](https://github.com/Velcent/MHTML-Viewer/releases?q=ND-Docs)
 
 <details>
 <summary>Old Collections</summary>

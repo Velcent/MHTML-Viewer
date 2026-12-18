@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
-using System.Text.RegularExpressions;
 
 /// <summary>Info rilis app terbaru (MSI/APK) — semua metadata dari manifest.json release.</summary>
 internal sealed record AppUpdateInfo(string Version, string Tag, string MsiUrl, long MsiSize, string MsiSha256);
@@ -19,7 +18,6 @@ internal static class AppUpdateService {
 #elif ANDROID
 	const string MsiAssetName = "MHTML-Viewer.apk";
 #endif
-	static readonly Regex AppTagPattern = new(@"^v?\d+(\.\d+)+$", RegexOptions.IgnoreCase);
 	const int MaxAttempts = 4;
 	const int MaxChecksumFailures = 2;
 	const int MaxOfflineWaitMs = 120_000;
@@ -37,31 +35,17 @@ internal static class AppUpdateService {
 		=> CheckCoreAsync(currentVersion, requireNewer: true, ct);
 
 	static async Task<AppUpdateInfo?> CheckCoreAsync(string currentVersion, bool requireNewer, CancellationToken ct) {
-		string? bestTag = await DownloadCatalog.GetLatestReleaseTagAsync(ct);
-		if (bestTag == null || !AppTagPattern.IsMatch(bestTag))
-			bestTag = await FindBestAppTagAsync(ct);
-		if (bestTag == null) return null;
-		string versionText = bestTag.TrimStart('v', 'V');
+		string? tag = await DownloadCatalog.GetLatestReleaseTagAsync(ct);
+		if (tag == null) return null;
+		string versionText = tag.TrimStart('v', 'V');
 		if (requireNewer && !IsNewer(versionText, currentVersion)) return null;
 
-		ManifestFetchResult result = await DownloadCatalog.FetchManifestAsync(bestTag, ct);
+		ManifestFetchResult result = await DownloadCatalog.FetchManifestAsync(tag, ct);
 		if (result.Status != ManifestFetchStatus.Ok || result.Manifest == null) return null;
 		DocsManifestPart? part = result.Manifest.Parts.FirstOrDefault(p =>
 			string.Equals(p.Name, MsiAssetName, StringComparison.OrdinalIgnoreCase));
 		if (part == null) return null;
-		return new AppUpdateInfo(versionText, bestTag, DownloadCatalog.AssetUrl(bestTag, part.Name), part.Size, part.Sha256);
-	}
-
-	static async Task<string?> FindBestAppTagAsync(CancellationToken ct) {
-		List<string> tags = await DownloadCatalog.ListReleaseTagsAsync(ct);
-		string? bestTag = null;
-		Version? bestVersion = null;
-		foreach (string tag in tags) {
-			if (!AppTagPattern.IsMatch(tag)) continue;
-			Version version = NormalizeVersion(tag);
-			if (bestVersion == null || version > bestVersion) { bestVersion = version; bestTag = tag; }
-		}
-		return bestTag;
+		return new AppUpdateInfo(versionText, tag, DownloadCatalog.AssetUrl(tag, part.Name), part.Size, part.Sha256);
 	}
 
 	static string PackageFileName(string version) =>
