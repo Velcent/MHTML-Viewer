@@ -611,6 +611,15 @@ internal sealed partial class WebView : IDisposable {
 	}
 
 	bool OpenLinkByUri(string url) {
+		if (TryResolveSiteRootDocument(url, out string siteFile, out string siteFragment)) {
+			if (IsCurrentDocument(siteFile)) {
+				AddHistory(NavigationEntry.Document(ToWorkspacePath(siteFile), siteFragment));
+				ObserveScriptFault(NavigateToFragment(siteFragment));
+				return true;
+			}
+			ObserveScriptFault(OpenDocument(siteFile, siteFragment));
+			return true;
+		}
 		if (TryResolveLocalDocument(url, out string localFile, out string localFragment)) {
 			if (IsCurrentDocument(localFile)) {
 				AddHistory(NavigationEntry.Document(ToWorkspacePath(localFile), localFragment));
@@ -691,11 +700,10 @@ internal sealed partial class WebView : IDisposable {
 			await InjectEpicLearnList();
 			await InjectEpicLearnFilters();
 			await InjectEpicFiltersToggle();
-			// Loose file:// Windows: HTML tidak lewat rewrite server, benerin anchor di DOM.
-			// Idempoten: href yang sudah "./" tidak match selector ini.
-			await viewerWeb!.ExecuteScriptAsync("""
+			string rootPrefix = BuildDocumentRootPrefix(currentFilePath);
+			await viewerWeb!.ExecuteScriptAsync($$"""
 				for (const a of document.querySelectorAll('a[href^="/"]:not([href^="//"])')) {
-					a.setAttribute('href', '.' + a.getAttribute('href'));
+					a.setAttribute('href', '{{rootPrefix}}' + a.getAttribute('href').slice(1));
 				}
 				""");
 			if (!string.IsNullOrWhiteSpace(pendingFragment)) {
@@ -881,10 +889,11 @@ internal sealed partial class WebView : IDisposable {
 		State.Save(State.Current);
 		if (addHistory) AddHistory(NavigationEntry.Document(file, fragment));
 		if (!navigate) return;
-		// Semua platform & mode (loose/archive): HTML lewat document resource host,
 		try {
 			byte[] bytes = await Task.Run(() => archiveSource != null ? archiveSource!.ReadAllBytes(file) : File.ReadAllBytes(fullPath));
-			string html = MhtmlDocumentLoader.RewriteRootRelativeLinks(System.Text.Encoding.UTF8.GetString(bytes));
+			string html = MhtmlDocumentLoader.RewriteRootRelativeLinks(
+				System.Text.Encoding.UTF8.GetString(bytes), BuildDocumentRootPrefix(file));
+			html = MhtmlDocumentLoader.InjectHeadScript(html, BuildSitePathScript(file));
 			bytes = System.Text.Encoding.UTF8.GetBytes(html);
 			currentDocument = new LoadedDocument(string.Empty, bytes,
 				new Dictionary<string, ResourceEntry>(StringComparer.Ordinal),
@@ -917,6 +926,35 @@ internal sealed partial class WebView : IDisposable {
 		currentRootUrl = $"https://{DocumentResourceHost}/document/{version}/{EscapeWorkspaceUrlPath(currentFilePath)}";
 		return currentRootUrl;
 	}
+	string BuildDocumentRootPrefix(string file) {
+		string rel = ToWorkspacePath(file);
+		string[] segments = rel.Split('/', StringSplitOptions.RemoveEmptyEntries);
+		if (segments.Length < 2) return "./";
+		int rootDepth = rel.StartsWith("mhtml/", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
+		int up = Math.Max(0, segments.Length - 1 - rootDepth);
+		return up == 0 ? "./" : string.Concat(Enumerable.Repeat("../", up));
+	}
+	string BuildSitePathScript(string file) {
+		string rel = ToWorkspacePath(file);
+		string? sitePath = null;
+		foreach (var kv in contentLocationMap) {
+			if (kv.Value.Equals(rel, StringComparison.OrdinalIgnoreCase) &&
+				Uri.TryCreate(kv.Key, UriKind.Absolute, out var original)) {
+				sitePath = original.AbsolutePath + original.Query;
+				break;
+			}
+		}
+		if (sitePath == null) {
+			string docRoot = GetDocumentRootFolder(rel);
+			sitePath = docRoot.Length > 0 && rel.Length > docRoot.Length + 1
+				? "/" + rel[(docRoot.Length + 1)..]
+				: "/";
+			if (sitePath.EndsWith("/index.html", StringComparison.OrdinalIgnoreCase))
+				sitePath = sitePath[..^"index.html".Length];
+		}
+		string pathJson = JsonSerializer.Serialize(sitePath, AppJsonContext.Default.String);
+		return $"history.replaceState(null, '', {pathJson});";
+	}
 	static string EscapeWorkspaceUrlPath(string relative) =>
 		string.Join('/', relative.Split('/').Select(Uri.EscapeDataString));
 
@@ -944,18 +982,71 @@ internal sealed partial class WebView : IDisposable {
 			fragment = uri.Fragment[1..];
 		return true;
 	}
+	bool TryResolveSiteRootDocument(string url, out string file, out string fragment) {
+		file = string.Empty; fragment = string.Empty;
+		if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+		if (!uri.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase)) return false;
+		string path = Uri.UnescapeDataString(uri.AbsolutePath);
+		if (path.StartsWith("/document/", StringComparison.OrdinalIgnoreCase) ||
+			path.StartsWith("/cid/", StringComparison.OrdinalIgnoreCase)) return false;
+		string rel = path.TrimStart('/');
+		if (rel.Length == 0) return false;
+		fragment = uri.Fragment.Length > 1 ? uri.Fragment[1..] : string.Empty;
+		foreach (string prefix in DocumentDirAncestors()) {
+			string candidate = prefix.Length > 0 ? prefix + "/" + rel : rel;
+			if (TryResolveDocumentPath(candidate, out file, out string f)) {
+				if (fragment.Length == 0) fragment = f;
+				return IsDocumentFile(file);
+			}
+		}
+		return false;
+	}
+	IEnumerable<string> DocumentDirAncestors() {
+		string dir = ToWorkspacePath(currentFilePath);
+		int slash = dir.LastIndexOf('/');
+		dir = slash > 0 ? dir[..slash] : string.Empty;
+		while (dir.Length > 0) {
+			yield return dir;
+			slash = dir.LastIndexOf('/');
+			dir = slash > 0 ? dir[..slash] : string.Empty;
+		}
+		yield return string.Empty;
+	}
+
+	bool TryResolveAssetAnywhere(string rel, out string full) {
+		full = string.Empty;
+		if (rel.Length == 0) return false;
+		string tail = rel;
+		while (true) {
+			foreach (string prefix in DocumentDirAncestors()) {
+				string candidate = prefix.Length > 0 ? prefix + "/" + tail : tail;
+				if (TryResolveWorkspacePath(candidate, out full) && WorkspaceFileExists(full)) return true;
+			}
+			int slash = tail.IndexOf('/');
+			if (slash <= 0 || slash >= tail.Length - 1) break;
+			tail = tail[(slash + 1)..];
+		}
+		full = string.Empty;
+		return false;
+	}
 	bool TryResolveWorkspaceAssetUrl(string url, out string workspaceRel, out string mime) {
 		workspaceRel = string.Empty; mime = "application/octet-stream";
 		if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
 		if (!uri.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase)) return false;
-		string rel;
-		if (TryGetDocumentVirtualPath(url, out string r)) rel = r;
-		else rel = Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/'); // href site-root (/StaticFilesConfig/...)
-		if (string.IsNullOrEmpty(rel)) return false;
-		if (!TryResolveAssetPathWithFallback(rel, out string full)) return false;
+		string rel = TryGetDocumentVirtualPath(url, out string r)
+			? r
+			: Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/'); // site-root: /_astro/... (runtime Astro/webpack)
+		if (!TryResolveAssetAnywhere(rel, out string full)) return false;
 		workspaceRel = ToWorkspacePath(full);
 		mime = GetMime(workspaceRel);
 		return true;
+	}
+	string GetDocumentRootFolder(string file) {
+		string rel = ToWorkspacePath(file);
+		string[] segments = rel.Split('/', StringSplitOptions.RemoveEmptyEntries);
+		if (segments.Length < 2) return string.Empty;
+		int rootDepth = rel.StartsWith("mhtml/", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
+		return string.Join('/', segments.Take(Math.Min(rootDepth, segments.Length - 1)));
 	}
 	bool TryResolveAssetPathWithFallback(string rel, out string full) {
 		string current = rel;

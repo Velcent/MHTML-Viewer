@@ -12,14 +12,22 @@ internal sealed record CatalogGroupDef(string Pattern, string Id, string Name, s
 internal static class DownloadCatalog {
 	public static readonly CatalogGroupDef[] GroupDefs = {
 		new("UE-Docs-*", "UE-Docs", "Unreal Engine"),
-		new("OpenRigLogic-Docs-*", "OpenRigLogic-Docs", "OpenRigLogic API", "UE-Docs"),
-		new("NinjaGAS-Docs-*", "NinjaGAS-Docs", "NinjaGAS Plugin", "UE-Docs"),
-		new("PCGEx-Docs-*", "PCGEx-Docs", "PCGEx", "UE-Docs"),
+			new("OpenRigLogic-Docs-*", "OpenRigLogic-Docs", "OpenRigLogic API", "UE-Docs"),
+			new("NinjaGAS-Docs-*", "NinjaGAS-Docs", "NinjaGAS Plugin", "UE-Docs"),
+			new("PCGEx-Docs-*", "PCGEx-Docs", "PCGEx Toolkit", "UE-Docs"),
+			new("Verse-Docs-*", "Verse-Docs", "Verse Language", "UE-Docs"),
 		new("Unity-Docs-*", "Unity-Docs", "Unity Engine"),
+			new("Alchemy-Docs-*", "Alchemy-Docs", "Alchemy Inspector", "Unity-Docs"),
+			new("LitMotion-Docs-*", "LitMotion-Docs", "LitMotion Tween Library", "Unity-Docs"),
+			new("LilToon-Docs-*", "LilToon-Docs", "LilToon Shaders", "Unity-Docs"),
 		new("Godot-Docs-*", "Godot-Docs", "Godot Engine"),
-		new("Hengo-Docs-*", "Hengo-Docs", "Hengo Visual Scripting", "Godot-Docs"),
+			new("Hengo-Docs-*", "Hengo-Docs", "Hengo Visual Scripting", "Godot-Docs"),
+			new("Orchestrator-Docs-*", "Orchestrator-Docs", "Orchestrator Visual Scripting", "Godot-Docs"),
+			new("Terrain3D-Docs-*", "Terrain3D-Docs", "Terrain3D", "Godot-Docs"),
 		new("Blender-Docs-*", "Blender-Docs", "Blender"),
-		new("ND-Docs-*", "ND-Docs", "ND Blender Addons", "Blender-Docs"),
+			new("ND-Docs-*", "ND-Docs", "ND Blender Addons", "Blender-Docs"),
+		new("LMMS-Docs-*", "LMMS-Docs", "LMMS"),
+		new("SHADERed-Docs-*", "SHADERed-Docs", "SHADERed"),
 	};
 
 	const string RepoUrl = "https://github.com/Velcent/MHTML-Viewer";

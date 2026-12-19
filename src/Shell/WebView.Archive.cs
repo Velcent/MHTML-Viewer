@@ -181,11 +181,13 @@ internal sealed partial class WebView {
 	LoadedDocument LoadDocument(string file) {
 		if (!TryResolveWorkspacePath(file, out string fullPath))
 			throw new InvalidOperationException($"Document path is outside the workspace: {file}");
+		string rootPrefix = BuildDocumentRootPrefix(file);
+		string headScript = BuildSitePathScript(file);
 		if (archiveSource != null) {
 			using var stream = new MemoryStream(archiveSource.ReadAllBytes(file), writable: false);
-			return MhtmlDocumentLoader.Load(stream, offlineAssets, DocumentResourceHost);
+			return MhtmlDocumentLoader.Load(stream, offlineAssets, DocumentResourceHost, rootPrefix, headScript);
 		}
-		return MhtmlDocumentLoader.Load(fullPath, offlineAssets, DocumentResourceHost);
+		return MhtmlDocumentLoader.Load(fullPath, offlineAssets, DocumentResourceHost, rootPrefix, headScript);
 	}
 
 	static bool TryParseRange(string? rangeHeader, long length, out long start, out long end) {

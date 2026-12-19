@@ -11,10 +11,12 @@ internal static class MhtmlDocumentLoader {
 	public static LoadedDocument Load(
 		string file,
 		IReadOnlyDictionary<string, OfflineAsset> offlineAssets,
-		string documentResourceHost
+		string documentResourceHost,
+		string rootRelativePrefix = "./",
+		string? headScript = null
 	) {
 		using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
-		return Load(fs, offlineAssets, documentResourceHost);
+		return Load(fs, offlineAssets, documentResourceHost, rootRelativePrefix);
 	}
 
 	/// <summary>
@@ -23,7 +25,9 @@ internal static class MhtmlDocumentLoader {
 	public static LoadedDocument Load(
 		Stream stream,
 		IReadOnlyDictionary<string, OfflineAsset> offlineAssets,
-		string documentResourceHost
+		string documentResourceHost,
+		string rootRelativePrefix = "./",
+		string? headScript = null
 	) {
 		using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 65536, leaveOpen: true);
 		string content = reader.ReadToEnd();
@@ -52,14 +56,14 @@ internal static class MhtmlDocumentLoader {
 
 			MhtmlPart part = ParsePart(segment);
 			if (rootHtml == null && part.ContentType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase)) {
-				// cid: lewat resource host, lalu link site-root ("/foo") dijadikan "./foo"
-				// supaya resolve relatif terhadap folder dokumen di /document/{version}/...
 				rootHtml = RewriteRootRelativeLinks(
 					RewriteCidUrls(
 						DecodePartText(part.Body, part.TransferEncoding, part.ContentType),
 						documentResourceHost
-					)
+					),
+					rootRelativePrefix
 				);
+				if (!string.IsNullOrEmpty(headScript)) rootHtml = InjectHeadScript(rootHtml, headScript);
 			}
 
 			ResourceEntry? resource = CreateResourceEntry(part, offlineAssets);
@@ -103,17 +107,24 @@ internal static class MhtmlDocumentLoader {
 			RegexOptions.IgnoreCase
 		);
 	}
-
-	/// <summary>
-	/// Link site-root ("/foo") kehilangan prefix /document/{version}/ di host virtual.
-	/// Ubah jadi "./foo" agar relatif terhadap folder dokumen. "//" (protocol-relative)
-	/// dan atribut berprefix (data-href, dll.) sengaja tidak disentuh.
-	/// </summary>
-	public static string RewriteRootRelativeLinks(string html) {
+	public static string InjectHeadScript(string html, string script) {
+		int insert = 0;
+		int head = html.IndexOf("<head", StringComparison.OrdinalIgnoreCase);
+		if (head >= 0) insert = html.IndexOf('>', head) + 1;
+		else {
+			int doctype = html.IndexOf("<!doctype", StringComparison.OrdinalIgnoreCase);
+			if (doctype >= 0) insert = html.IndexOf('>', doctype) + 1;
+		}
+		if (insert <= 0) insert = 0;
+		return html.Insert(insert, "<script>" + script + "</script>");
+	}
+	public static string RewriteRootRelativeLinks(string html, string rootRelativePrefix = "./") {
+		string prefix = string.IsNullOrEmpty(rootRelativePrefix) ? "./" : rootRelativePrefix;
+		if (!prefix.EndsWith('/')) prefix += "/";
 		return Regex.Replace(
 			html,
 			@"(?<head>(?<![\w-])(?:href|src|poster)\s*=\s*[""']?)/(?!/)",
-			match => $"{match.Groups["head"].Value}./",
+			match => $"{match.Groups["head"].Value}{prefix}",
 			RegexOptions.IgnoreCase
 		);
 	}
