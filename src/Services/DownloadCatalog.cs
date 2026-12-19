@@ -12,9 +12,12 @@ internal sealed record CatalogGroupDef(string Pattern, string Id, string Name, s
 internal static class DownloadCatalog {
 	public static readonly CatalogGroupDef[] GroupDefs = {
 		new("UE-Docs-*", "UE-Docs", "Unreal Engine"),
+		new("OpenRigLogic-Docs-*", "OpenRigLogic-Docs", "OpenRigLogic API", "UE-Docs"),
+		new("NinjaGAS-Docs-*", "NinjaGAS-Docs", "NinjaGAS Plugin", "UE-Docs"),
 		new("PCGEx-Docs-*", "PCGEx-Docs", "PCGEx", "UE-Docs"),
 		new("Unity-Docs-*", "Unity-Docs", "Unity Engine"),
 		new("Godot-Docs-*", "Godot-Docs", "Godot Engine"),
+		new("Hengo-Docs-*", "Hengo-Docs", "Hengo Visual Scripting", "Godot-Docs"),
 		new("Blender-Docs-*", "Blender-Docs", "Blender"),
 		new("ND-Docs-*", "ND-Docs", "ND Blender Addons", "Blender-Docs"),
 	};

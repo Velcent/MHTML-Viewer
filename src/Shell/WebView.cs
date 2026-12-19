@@ -586,7 +586,12 @@ internal sealed partial class WebView : IDisposable {
 		if (url == "app://toggleSidebar") { _ = ToggleSidebar(); return true; }
 		if (IsDocumentResourceUrl(url)) {
 			if (TryResolveVirtualDocument(url, out string siblingFile, out string siblingFragment) && IsDocumentFile(siblingFile)) {
-				_ = OpenDocument(siblingFile, siblingFragment);
+				if (IsCurrentDocument(siblingFile)) {
+					AddHistory(NavigationEntry.Document(ToWorkspacePath(siblingFile), siblingFragment));
+					ObserveScriptFault(NavigateToFragment(siblingFragment));
+				} else {
+					_ = OpenDocument(siblingFile, siblingFragment);
+				}
 				return true;
 			}
 			return false;
@@ -771,16 +776,17 @@ internal sealed partial class WebView : IDisposable {
 		file = string.Empty;
 		fragment = string.Empty;
 		if (string.IsNullOrWhiteSpace(pathOrUrl)) return false;
-		if (Uri.TryCreate(pathOrUrl, UriKind.Absolute, out var uri) && uri.IsFile) {
-			fragment = uri.Fragment.Length > 0 ? uri.Fragment[1..] : string.Empty;
-			return TryResolveDocumentFullPath(Path.GetFullPath(uri.LocalPath), out file);
-		}
+		if (Uri.TryCreate(pathOrUrl, UriKind.Absolute, out var uri) && uri.IsFile)
+			return TryResolveLocalDocument(pathOrUrl, out file, out fragment);
 		if (Uri.TryCreate(pathOrUrl, UriKind.Absolute, out _) && !Path.IsPathRooted(pathOrUrl)) return false;
 		string path = pathOrUrl;
 		if (TryResolveWorkspacePath(Uri.UnescapeDataString(path), out string fullPath) &&
 			TryResolveDocumentFullPath(fullPath, out file)) return true;
 		int hashIndex = path.IndexOf('#');
 		if (hashIndex >= 0) { fragment = path[(hashIndex + 1)..]; path = path[..hashIndex]; }
+		if ((path.EndsWith('/') || path.EndsWith('\\')) &&
+			TryResolveWorkspacePath(Uri.UnescapeDataString(path), out string dirFullPath) &&
+			TryResolveDirectoryIndex(dirFullPath, out file)) return true;
 		if (!TryResolveWorkspacePath(Uri.UnescapeDataString(path), out fullPath)) return false;
 		return TryResolveDocumentFullPath(fullPath, out file);
 	}
@@ -791,6 +797,18 @@ internal sealed partial class WebView : IDisposable {
 		if (!WorkspaceFileExists(fullPath)) return false;
 		file = ToWorkspacePath(fullPath);
 		return true;
+	}
+	static readonly string[] DirectoryIndexNames = { "index.html", "index.htm", "index.mhtml", "index.mht" };
+	bool TryResolveDirectoryIndex(string dirFullPath, out string file) {
+		file = string.Empty;
+		if (!IsPathInsideRoot(dirFullPath, workspaceRoot)) return false;
+		foreach (string name in DirectoryIndexNames) {
+			string candidate = Path.Combine(dirFullPath, name);
+			if (!WorkspaceFileExists(candidate)) continue;
+			file = ToWorkspacePath(candidate);
+			return true;
+		}
+		return false;
 	}
 	string ToWorkspacePath(string path) {
 		if (string.IsNullOrWhiteSpace(path)) return string.Empty;
@@ -908,7 +926,6 @@ internal sealed partial class WebView : IDisposable {
 	bool IsCurrentRootUrl(string url) =>
 		url.Equals(currentRootUrl, StringComparison.OrdinalIgnoreCase);
 
-	/// <summary>/document/{version}/{path-workspace} -> path workspace (query/fragment dibuang Uri).</summary>
 	bool TryGetDocumentVirtualPath(string url, out string workspaceRel) {
 		workspaceRel = string.Empty;
 		if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
@@ -921,16 +938,15 @@ internal sealed partial class WebView : IDisposable {
 		workspaceRel = rest[(slash + 1)..];
 		return true;
 	}
-
-	/// <summary>Link antar dokumen di mode virtual: root sendiri jangan di-open ulang (hindari loop).</summary>
 	bool TryResolveVirtualDocument(string url, out string file, out string fragment) {
 		file = string.Empty; fragment = string.Empty;
 		if (IsCurrentRootUrl(url)) return false;
 		if (!TryGetDocumentVirtualPath(url, out string rel)) return false;
-		return TryResolveDocumentPath(rel, out file, out fragment);
+		if (!TryResolveDocumentPath(rel, out file, out fragment)) return false;
+		if (fragment.Length == 0 && Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Fragment.Length > 1)
+			fragment = uri.Fragment[1..];
+		return true;
 	}
-
-	/// <summary>Aset (css/js/woff/gambar) di host virtual: petakkan langsung ke entri workspace/archive.</summary>
 	bool TryResolveWorkspaceAssetUrl(string url, out string workspaceRel, out string mime) {
 		workspaceRel = string.Empty; mime = "application/octet-stream";
 		if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
@@ -944,9 +960,6 @@ internal sealed partial class WebView : IDisposable {
 		mime = GetMime(workspaceRel);
 		return true;
 	}
-
-	/// <summary>Coba doc-relative dulu; kalau gagal, kupas direktori depan satu per satu
-	/// sampai workspace root — mempertahankan perilaku lama link site-root.</summary>
 	bool TryResolveAssetPathWithFallback(string rel, out string full) {
 		string current = rel;
 		while (true) {
