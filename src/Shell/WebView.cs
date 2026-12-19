@@ -784,19 +784,16 @@ internal sealed partial class WebView : IDisposable {
 			TryResolveDocumentFullPath(fullPath, out file)) return true;
 		int hashIndex = path.IndexOf('#');
 		if (hashIndex >= 0) { fragment = path[(hashIndex + 1)..]; path = path[..hashIndex]; }
-		if ((path.EndsWith('/') || path.EndsWith('\\')) &&
-			TryResolveWorkspacePath(Uri.UnescapeDataString(path), out string dirFullPath) &&
-			TryResolveDirectoryIndex(dirFullPath, out file)) return true;
 		if (!TryResolveWorkspacePath(Uri.UnescapeDataString(path), out fullPath)) return false;
 		return TryResolveDocumentFullPath(fullPath, out file);
 	}
 	bool TryResolveDocumentFullPath(string fullPath, out string file) {
 		file = string.Empty;
-		if (!IsDocumentFile(fullPath)) return false;
-		if (!IsPathInsideRoot(fullPath, workspaceRoot)) return false;
-		if (!WorkspaceFileExists(fullPath)) return false;
-		file = ToWorkspacePath(fullPath);
-		return true;
+		if (IsDocumentFile(fullPath) && IsPathInsideRoot(fullPath, workspaceRoot) && WorkspaceFileExists(fullPath)) {
+			file = ToWorkspacePath(fullPath);
+			return true;
+		}
+		return TryResolveDirectoryIndex(fullPath, out file);
 	}
 	static readonly string[] DirectoryIndexNames = { "index.html", "index.htm", "index.mhtml", "index.mht" };
 	bool TryResolveDirectoryIndex(string dirFullPath, out string file) {
