@@ -36,9 +36,7 @@ internal static class DownloadCatalog {
 	const string LatestReleaseUrl = RepoUrl + "/releases/latest";
 	const string TagPathMarker = "/releases/tag/";
 	const int TagProbeConcurrency = 6;
-	const int MaxQueryPages = 10;
-	static readonly Regex ResultCountPattern = new(@"([\d,]+)\s+releases?\s+found", RegexOptions.IgnoreCase);
-
+	const int MaxQueryPages = 100;
 	static readonly Regex AssetNamePattern = new(@"^data\.7z(\.\d{3})?$", RegexOptions.IgnoreCase);
 	static readonly Regex TagLinkPattern = new(@"href=""/Velcent/MHTML-Viewer/releases/tag/([^""?#]+)""", RegexOptions.IgnoreCase);
 	static readonly Regex SafeTagPattern = new(@"^[A-Za-z0-9._-]+$");
@@ -90,7 +88,10 @@ internal static class DownloadCatalog {
 			using var request = new HttpRequestMessage(HttpMethod.Get, url);
 			request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
 			using HttpResponseMessage response = await DocsDownloader.Http.SendAsync(request, ct);
-			if (!response.IsSuccessStatusCode) throw new IOException("GitHub releases query returned HTTP " + (int)response.StatusCode);
+			if (!response.IsSuccessStatusCode) {
+				if (page == 1) throw new IOException("GitHub releases query returned HTTP " + (int)response.StatusCode);
+				break;
+			}
 			string html = await response.Content.ReadAsStringAsync(ct);
 			int before = seen.Count;
 			foreach (Match m in TagLinkPattern.Matches(html)) {
@@ -98,8 +99,6 @@ internal static class DownloadCatalog {
 				if (SafeTagPattern.IsMatch(tag) && seen.Add(tag) && ResolveTag(tag) != null) tags.Add(tag);
 			}
 			if (seen.Count == before) break;
-			Match count = ResultCountPattern.Match(html);
-			if (count.Success && int.TryParse(count.Groups[1].Value.Replace(",", ""), out int total) && seen.Count >= total) break;
 		}
 		return tags;
 	}
