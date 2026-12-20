@@ -1,12 +1,15 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 
 /// <summary>
 /// Loads HTML, JavaScript, and icon resources embedded into the application assembly.
+/// Teks di-cache karena script viewer di-inject ulang setiap navigasi.
 /// </summary>
 internal static class EmbeddedResourceLoader {
 	static readonly Assembly Assembly = typeof(EmbeddedResourceLoader).Assembly;
+	static readonly ConcurrentDictionary<string, string> TextCache = new(StringComparer.Ordinal);
+	static readonly ConcurrentDictionary<string, string> FullNames = new(StringComparer.Ordinal);
 
-	/// <summary>Reads an embedded resource as bytes.</summary>
 	public static byte[] LoadBytes(string resourceName) {
 		using Stream stream = Open(resourceName);
 		using var buffer = new MemoryStream();
@@ -14,19 +17,17 @@ internal static class EmbeddedResourceLoader {
 		return buffer.ToArray();
 	}
 
-	/// <summary>Reads an embedded resource as UTF-8/reader-decoded text.</summary>
-	public static string LoadText(string resourceName) {
-		using Stream stream = Open(resourceName);
+	public static string LoadText(string resourceName) => TextCache.GetOrAdd(resourceName, static name => {
+		using Stream stream = Open(name);
 		using var reader = new StreamReader(stream);
 		return reader.ReadToEnd();
-	}
+	});
 
 	static Stream Open(string resourceName) {
-		// The project embeds files from nested folders; matching by suffix keeps call sites path-independent.
-		string fullName = Assembly
-			.GetManifestResourceNames()
-			.First(name => name.EndsWith(resourceName, StringComparison.Ordinal));
-
+		// Resource di-embed dari subfolder; cocokkan suffix agar call site tidak tergantung path.
+		string fullName = FullNames.GetOrAdd(resourceName, static name =>
+			Assembly.GetManifestResourceNames().FirstOrDefault(n => n.EndsWith(name, StringComparison.Ordinal))
+			?? throw new InvalidOperationException($"Embedded resource '{name}' was not found."));
 		return Assembly.GetManifestResourceStream(fullName)
 			?? throw new InvalidOperationException($"Embedded resource '{resourceName}' was not found.");
 	}

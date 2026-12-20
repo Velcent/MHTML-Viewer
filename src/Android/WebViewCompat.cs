@@ -48,11 +48,12 @@ internal static class WebViewCompat {
 
 	public static (string Mime, string? Encoding) SplitContentType(string contentType) {
 		int semi = contentType.IndexOf(';');
-		if (semi < 0) return (contentType.Trim(), null);
-		string mime = contentType[..semi].Trim();
+		string mime = (semi < 0 ? contentType : contentType[..semi]).Trim();
 		int cs = contentType.IndexOf("charset=", StringComparison.OrdinalIgnoreCase);
-		string? enc = cs >= 0 ? contentType[(cs + 8)..].Trim() : null;
-		return (mime, enc);
+		if (cs >= 0) return (mime, contentType[(cs + 8)..].Trim());
+		bool textish = mime.StartsWith("text/", StringComparison.OrdinalIgnoreCase)
+			|| mime is "application/json" or "application/javascript" or "image/svg+xml";
+		return (mime, textish ? "utf-8" : null);
 	}
 
 	internal sealed class ConsumeLongClick : Java.Lang.Object, View.IOnLongClickListener {

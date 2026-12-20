@@ -31,6 +31,19 @@ internal sealed partial class WebView {
 	readonly List<string> downloadQueue = new();
 	string? activeDownloadId;
 
+	bool HomeReady => isHomeVisible && homePageReady && viewerWeb != null;
+	Task PushHomeScriptAsync(Func<string> script) =>
+		HomeReady ? ExecuteScriptSafeAsync(viewerWeb, script()) : Task.CompletedTask;
+
+	Task RefreshCardsAsync() => PushHomeScriptAsync(() => $"updateCards({BuildCardsJson()});");
+
+	Task PushJobsAsync() => PushHomeScriptAsync(() => $"updateJobs({BuildJobsJson()});");
+
+	Task PushMetaAsync() => PushHomeScriptAsync(() => $"updateMeta({BuildMetaJson()}, {JsBool(UpdateReady)});");
+
+	Task PushCatalogAsync() => PushHomeScriptAsync(() =>
+		$"updateCatalog({JsonSerializer.Serialize(DownloadCatalog.BuildGroups(), AppJsonContext.Default.ListCatalogGroup)});");
+
 	public async Task ShowHomeAsync() {
 		if (homeRoot.Length == 0) return;
 		collectionVersion++;
@@ -64,7 +77,6 @@ internal sealed partial class WebView {
 		currentDocument = null;
 		currentFilePath = string.Empty;
 		pendingFragment = string.Empty;
-		pendingLocalHtmlNavigationPath = string.Empty;
 		navigationHistory.Clear();
 		navigationIndex = -1;
 		isTitleInit = false;
@@ -110,11 +122,6 @@ internal sealed partial class WebView {
 		return JsonSerializer.Serialize(cards, AppJsonContext.Default.ListHomeCard);
 	}
 
-	async Task RefreshCardsAsync() {
-		if (!isHomeVisible || viewerWeb == null || !homePageReady) return;
-		try { await viewerWeb.ExecuteScriptAsync($"updateCards({BuildCardsJson()});"); } catch { }
-	}
-
 	async Task HomeError(string message) => await HomeToast(message, true);
 
 	async Task HomeToast(string message, bool isError) {
@@ -128,11 +135,11 @@ internal sealed partial class WebView {
 	}
 
 	async Task DeliverHomeToastAsync() {
-		if (pendingHomeToast == null || !isHomeVisible || !homePageReady || viewerWeb == null) return;
+		if (pendingHomeToast == null || !HomeReady) return;
 		string json = JsonSerializer.Serialize(pendingHomeToast, AppJsonContext.Default.String);
 		bool isError = pendingHomeToastIsError;
 		pendingHomeToast = null;
-		try { await viewerWeb.ExecuteScriptAsync($"homeToast({json}, {(isError ? "true" : "false")});"); } catch { }
+		await PushHomeScriptAsync(() => $"homeToast({json}, {JsBool(isError)});");
 	}
 
 	internal async Task HandleHomeMessageAsync(string type, JsonElement msg) {
@@ -408,18 +415,11 @@ internal sealed partial class WebView {
 		return JsonSerializer.Serialize(list, AppJsonContext.Default.ListDownloadJobInfo);
 	}
 
-	async Task PushJobsAsync() {
-		if (!isHomeVisible || viewerWeb == null || !homePageReady) return;
-		try { await viewerWeb.ExecuteScriptAsync($"updateJobs({BuildJobsJson()});"); } catch { }
-	}
-
-	async Task PushDownloadDoneAsync(string name, string? error, string catalogId, bool updateMode) {
-		if (!isHomeVisible || viewerWeb == null || !homePageReady) return;
+	Task PushDownloadDoneAsync(string name, string? error, string catalogId, bool updateMode) {
 		string nameJson = JsonSerializer.Serialize(name, AppJsonContext.Default.String);
 		string errorJson = error == null ? "null" : JsonSerializer.Serialize(error, AppJsonContext.Default.String);
 		string idJson = JsonSerializer.Serialize(catalogId, AppJsonContext.Default.String);
-		string updateJson = updateMode ? "true" : "false";
-		try { await viewerWeb.ExecuteScriptAsync($"downloadDone({nameJson}, {errorJson}, {idJson}, {updateJson});"); } catch { }
+		return PushHomeScriptAsync(() => $"downloadDone({nameJson}, {errorJson}, {idJson}, {JsBool(updateMode)});");
 	}
 
 	async Task DeleteDocAsync(string id, bool deleteFromDisk) {

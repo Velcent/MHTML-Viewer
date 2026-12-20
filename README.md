@@ -14,7 +14,7 @@ A simple mhtml viewer for offline documentation.
 - `src/Models/` contains DTOs and domain records shared by the viewer and services.
 - `src/Utilities/` contains small reusable helpers such as embedded resource loading and natural sorting.
 - `src/Web/` contains embedded HTML and JavaScript used by the title bar, sidebar, homepage, and document viewer.
-- `src/Installer/` contains the WiX MSI project and `build-msi.ps1`.
+- `installer/` contains the WiX MSI project and `build-msi.ps1`.
 - `src/Resources/` contains application resources such as `app.ico`.
 
 ## Data Folders
@@ -30,7 +30,7 @@ A simple mhtml viewer for offline documentation.
 - Windows
 ```powershell
 dotnet publish -c Release -f net11.0-windows -r win-x64 -o publish\win-x64
-dotnet build src\Installer\MHTMLViewer.wixproj -c Release -o publish\win-x64 -p:ProductVersion=2.26.12200
+dotnet build installer/MHTMLViewer.wixproj -c Release -o publish\win-x64 -p:ProductVersion=2.26.12200
 ```
 - Android
 ```powershell

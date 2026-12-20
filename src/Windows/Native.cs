@@ -14,6 +14,7 @@ internal static partial class Native {
 	public const int WM_NCHITTEST = 0x0084;
 	public const int WM_NCLBUTTONDOWN = 0x00A1;
 	public const int SIZE_MINIMIZED = 1;
+	public const uint WM_CLOSE = 0x0010;
 
 	// Hit-test return values used to keep resize behavior with a borderless title bar.
 	public const int HTCLIENT = 1;

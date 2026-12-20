@@ -4,7 +4,7 @@ using System.Net.Http.Headers;
 using System.Text;
 
 /// <summary>Info rilis app terbaru (MSI/APK) — semua metadata dari manifest.json release.</summary>
-internal sealed record AppUpdateInfo(string Version, string Tag, string MsiUrl, long MsiSize, string MsiSha256);
+internal sealed record AppUpdateInfo(string Version, string Tag, string PackageUrl, long PackageSize, string PackageSha256);
 
 /// <summary>Progress + fase supaya UI bisa tampil "Verifying..." / "Retry 2/4".</summary>
 internal sealed record AppUpdateProgress(double Percent, string Status);
@@ -14,9 +14,9 @@ internal sealed class ChecksumMismatchException(string message) : IOException(me
 
 internal static class AppUpdateService {
 #if WINDOWS
-	const string MsiAssetName = "MHTML-Viewer.msi";
+	const string PackageAssetName = "MHTML-Viewer.msi";
 #elif ANDROID
-	const string MsiAssetName = "MHTML-Viewer.apk";
+	const string PackageAssetName = "MHTML-Viewer.apk";
 #endif
 	const int MaxAttempts = 4;
 	const int MaxChecksumFailures = 2;
@@ -43,7 +43,7 @@ internal static class AppUpdateService {
 		ManifestFetchResult result = await DownloadCatalog.FetchManifestAsync(tag, ct);
 		if (result.Status != ManifestFetchStatus.Ok || result.Manifest == null) return null;
 		DocsManifestPart? part = result.Manifest.Parts.FirstOrDefault(p =>
-			string.Equals(p.Name, MsiAssetName, StringComparison.OrdinalIgnoreCase));
+			string.Equals(p.Name, PackageAssetName, StringComparison.OrdinalIgnoreCase));
 		if (part == null) return null;
 		return new AppUpdateInfo(versionText, tag, DownloadCatalog.AssetUrl(tag, part.Name), part.Size, part.Sha256);
 	}
@@ -55,7 +55,7 @@ internal static class AppUpdateService {
 		$"MHTML-Viewer-{version}.apk";
 #endif
 
-	public static async Task<string> DownloadMsiAsync(AppUpdateInfo update, IProgress<AppUpdateProgress>? progress, CancellationToken ct) {
+	public static async Task<string> DownloadPackageAsync(AppUpdateInfo update, IProgress<AppUpdateProgress>? progress, CancellationToken ct) {
 		string dir = Path.Combine(AppPaths.TempDirectory, "updates");
 		Directory.CreateDirectory(dir);
 
@@ -66,7 +66,7 @@ internal static class AppUpdateService {
 		// Cache lama diverifikasi HASH dari manifest.json, bukan cuma ukuran.
 		if (File.Exists(finalPath)) {
 			progress?.Report(new(1, "Verifying cached package..."));
-			if (await DocsDownloader.HashFileAsync(finalPath, ct) == info.MsiSha256) return finalPath;
+			if (await DocsDownloader.HashFileAsync(finalPath, ct) == info.PackageSha256) return finalPath;
 			File.Delete(finalPath);
 		}
 
@@ -81,13 +81,13 @@ internal static class AppUpdateService {
 
 			try {
 				long existing = File.Exists(partialPath) ? new FileInfo(partialPath).Length : 0;
-				if (existing > info.MsiSize) { File.Delete(partialPath); existing = 0; }
+				if (existing > info.PackageSize) { File.Delete(partialPath); existing = 0; }
 
 				// Ukuran sudah penuh: JANGAN kirim Range (dulu memicu 416 → hapus → ulang dari 0).
-				if (existing == info.MsiSize) {
+				if (existing == info.PackageSize) {
 					progress?.Report(new(1, "Verifying..."));
 					string h = await DocsDownloader.HashFileAsync(partialPath, ct);
-					if (h == info.MsiSha256) {
+					if (h == info.PackageSha256) {
 						File.Move(partialPath, finalPath, overwrite: true);
 						progress?.Report(new(1, "Done"));
 						return finalPath;
@@ -97,7 +97,7 @@ internal static class AppUpdateService {
 
 				using var headerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 				headerCts.CancelAfter(TimeSpan.FromSeconds(60));
-				using var request = new HttpRequestMessage(HttpMethod.Get, info.MsiUrl);
+				using var request = new HttpRequestMessage(HttpMethod.Get, info.PackageUrl);
 				request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
 				if (existing > 0) request.Headers.Range = new RangeHeaderValue(existing, null);
 				using HttpResponseMessage response = await DocsDownloader.Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, headerCts.Token);
@@ -120,8 +120,8 @@ internal static class AppUpdateService {
 					File.Delete(partialPath);
 					throw new IOException("Range tidak sesuai; mengulang dari awal.");
 				}
-				if (!append && response.Content.Headers.ContentLength is long served && served != info.MsiSize)
-					throw new ChecksumMismatchException($"Ukuran aset berubah ({served} vs {info.MsiSize}).");
+				if (!append && response.Content.Headers.ContentLength is long served && served != info.PackageSize)
+					throw new ChecksumMismatchException($"Ukuran aset berubah ({served} vs {info.PackageSize}).");
 
 				using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 				idleCts.CancelAfter(TimeSpan.FromSeconds(30));
@@ -136,15 +136,15 @@ internal static class AppUpdateService {
 						idleCts.CancelAfter(TimeSpan.FromSeconds(30));
 						await file.WriteAsync(buffer.AsMemory(0, read), idleCts.Token);
 						done += read;
-						progress?.Report(new(Math.Min(1.0, done * 1.0 / info.MsiSize), "Downloading..."));
+						progress?.Report(new(Math.Min(1.0, done * 1.0 / info.PackageSize), "Downloading..."));
 					}
 					await file.FlushAsync(ct);
-					if (done != info.MsiSize) throw new IOException($"Incomplete package download ({done}/{info.MsiSize}).");
+					if (done != info.PackageSize) throw new IOException($"Incomplete package download ({done}/{info.PackageSize}).");
 				}
 
 				progress?.Report(new(1, "Verifying..."));
 				string hash = await DocsDownloader.HashFileAsync(partialPath, ct);
-				if (hash != info.MsiSha256) throw new ChecksumMismatchException("Package checksum mismatch.");
+				if (hash != info.PackageSha256) throw new ChecksumMismatchException("Package checksum mismatch.");
 
 				File.Move(partialPath, finalPath, overwrite: true);
 				progress?.Report(new(1, "Done"));
@@ -158,7 +158,7 @@ internal static class AppUpdateService {
 				progress?.Report(new(0, "Re-checking manifest.json..."));
 				AppUpdateInfo? fresh = null;
 				try { fresh = await CheckCoreAsync(info.Version, requireNewer: false, ct); } catch { /* offline */ }
-				if (fresh != null && (fresh.MsiUrl != info.MsiUrl || fresh.MsiSize != info.MsiSize || fresh.MsiSha256 != info.MsiSha256)) {
+				if (fresh != null && (fresh.PackageUrl != info.PackageUrl || fresh.PackageSize != info.PackageSize || fresh.PackageSha256 != info.PackageSha256)) {
 					info = fresh;
 					finalPath = Path.Combine(dir, PackageFileName(info.Version));
 					partialPath = finalPath + ".partial";
@@ -188,18 +188,18 @@ internal static class AppUpdateService {
 	}
 
 	/// <summary>installDir = folder app yang SEDANG jalan. Tanpa trailing backslash supaya tidak jadi \" .</summary>
-	public static void LaunchInstaller(string msiPath, bool silent, string? installDir, bool sameVersionInstalled) {
+	public static void LaunchInstaller(string packagePath, bool silent, string? installDir, bool sameVersionInstalled) {
 #if WINDOWS
-		string log = Path.Combine(Path.GetDirectoryName(msiPath)!, $"install-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+		string log = Path.Combine(Path.GetDirectoryName(packagePath)!, $"install-{DateTime.Now:yyyyMMdd-HHmmss}.log");
 		var args = new StringBuilder();
-		args.Append($"/i \"{msiPath}\" ");
+		args.Append($"/i \"{packagePath}\" ");
 		if (!string.IsNullOrWhiteSpace(installDir)) args.Append($"INSTALLFOLDER=\"{installDir.TrimEnd('\\')}\" ");
 		if (sameVersionInstalled) args.Append("REINSTALL=ALL REINSTALLMODE=vomus ");
 		args.Append($"/l*v \"{log}\" ");
 		args.Append(silent ? "/passive /norestart" : "/norestart");
 		Process.Start(new ProcessStartInfo { FileName = "msiexec.exe", Arguments = args.ToString(), UseShellExecute = true });
 #elif ANDROID
-		Native.InstallApk(msiPath);
+		Native.InstallApk(packagePath);
 #endif
 	}
 }

@@ -3,7 +3,7 @@
 		<AcceptEula>wix7</AcceptEula>
 		<OutputName>MHTML-Viewer</OutputName>
 		<OutputType>Package</OutputType>
-		<PublishDir Condition="'$(PublishDir)' == ''">..\..\publish\win-x64</PublishDir>
+		<PublishDir Condition="'$(PublishDir)' == ''">..\publish\win-x64</PublishDir>
 		<DefineConstants>ProductVersion=$(ProductVersion);PublishDir=$(PublishDir)</DefineConstants>
 		<InstallerPlatform>x64</InstallerPlatform>
 		<SuppressIces>ICE91;ICE61</SuppressIces>
@@ -13,10 +13,10 @@
 	</ItemGroup>
 	<Target Name="ValidateMsiVersion" BeforeTargets="Build">
 		<Error Condition="$([System.Version]::Parse('$(ProductVersion)').Minor) >= 256 Or $([System.Version]::Parse('$(ProductVersion)').Build) >= 65536"
-		       Text="ProductVersion '$(ProductVersion)' itu versi app, bukan versi MSI. Pakai bentuk mapping (mis. 1.26.12120) atau jalankan src\Installer\build-msi.ps1." />
+		       Text="ProductVersion '$(ProductVersion)' itu versi app, bukan versi MSI. Pakai bentuk mapping (mis. 1.26.12120) atau jalankan installer\build-msi.ps1." />
 	</Target>
 	<Target Name="RequireProductVersion" BeforeTargets="BeforeBuild">
 		<Error Condition="'$(ProductVersion)' == ''"
-			Text="ProductVersion wajib diisi. Jalankan src\Installer\build-msi.ps1, bukan dotnet build langsung." />
+			Text="ProductVersion wajib diisi. Jalankan installer\build-msi.ps1, bukan dotnet build langsung." />
 	</Target>
 </Project>

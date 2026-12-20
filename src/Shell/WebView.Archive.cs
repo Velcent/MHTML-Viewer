@@ -118,12 +118,12 @@ internal sealed partial class WebView {
 		string relative = ToWorkspacePath(fullPath);
 		if (archiveSource != null) {
 			if (!archiveSource.Contains(relative)) return false;
-			payload = new ResourcePayload(GetMime(fullPath), null, relative);
+			payload = new ResourcePayload(MimeTypes.FromFileName(fullPath), null, relative);
 			return true;
 		}
 #if ANDROID
 		if (!File.Exists(fullPath)) return false;
-		payload = new ResourcePayload(GetMime(fullPath),
+		payload = new ResourcePayload(MimeTypes.FromFileName(fullPath),
 			new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan), null);
 		return true;
 #elif WINDOWS
@@ -153,7 +153,7 @@ internal sealed partial class WebView {
 			}
 			if (!TryGetDocumentVirtualPath(requestUrl, out string rel)) return false;
 			if (TryResolveWorkspacePath(rel, out string full) && WorkspaceFileExists(full) && !IsDocumentFile(full)) {
-				resource = new ResourceEntry(GetMime(full), null, ToWorkspacePath(full));
+				resource = new ResourceEntry(MimeTypes.FromFileName(full), null, ToWorkspacePath(full));
 				return true;
 			}
 			string siteKey = "/" + SitePathFromWorkspaceRel(rel) + query;
@@ -168,7 +168,7 @@ internal sealed partial class WebView {
 		string docRoot = GetDocumentRootFolder(currentFilePath);
 		string anchored = (docRoot.Length > 0 ? docRoot + "/" : "") + path.TrimStart('/');
 		if (TryResolveWorkspacePath(anchored, out string wsFull) && WorkspaceFileExists(wsFull) && !IsDocumentFile(wsFull)) {
-			resource = new ResourceEntry(GetMime(wsFull), null, ToWorkspacePath(wsFull));
+			resource = new ResourceEntry(MimeTypes.FromFileName(wsFull), null, ToWorkspacePath(wsFull));
 			return true;
 		}
 		return false;

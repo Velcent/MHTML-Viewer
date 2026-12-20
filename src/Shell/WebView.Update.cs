@@ -15,9 +15,9 @@ internal sealed partial class WebView {
 	string appUpdateStatus = "";
 	CancellationTokenSource? appUpdateCts;
 	List<DocUpdateInfo> docUpdates = new();
-	string? pendingUpdateMsi;      // nama field dipertahankan dari HEAD (di Android isinya path APK)
+	string? pendingUpdatePackagePath;
 	string? pendingUpdateVersion;
-	bool UpdateReady => pendingUpdateMsi != null && File.Exists(pendingUpdateMsi);
+	bool UpdateReady => pendingUpdatePackagePath != null && File.Exists(pendingUpdatePackagePath);
 	const int MaxAutoInstallAttempts = 3;
 
 	static string CurrentAppVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "0.0.0.0";
@@ -94,9 +94,7 @@ internal sealed partial class WebView {
 				State.Current.Theme = t is "light" or "dark" ? t : "system";
 				State.Save(State.Current);
 				await PushMetaAsync();
-				await PushTitleThemeAsync();
-				await PushSidebarThemeAsync();
-				await PushToggleThemeAsync();
+				await PushThemeAsync();
 				break;
 			}
 		}
@@ -120,12 +118,6 @@ internal sealed partial class WebView {
 		} catch (Exception ex) {
 			if (manual) await HomeError("Failed to refresh the download list: " + ex.Message);
 		}
-	}
-
-	async Task PushCatalogAsync() {
-		if (!isHomeVisible || viewerWeb == null || !homePageReady) return;
-		string json = JsonSerializer.Serialize(DownloadCatalog.BuildGroups(), AppJsonContext.Default.ListCatalogGroup);
-		try { await viewerWeb.ExecuteScriptAsync($"updateCatalog({json});"); } catch { }
 	}
 
 	/// <summary>Update ada HANYA kalau SEMUA hash part katalog beda dari data.json; maintenance dilewati.</summary>
@@ -178,12 +170,6 @@ internal sealed partial class WebView {
 
 	static string NormalizeSortChoice(string? value) => value is "asc" or "desc" ? value : "none";
 
-	async Task PushMetaAsync() {
-		if (!isHomeVisible || viewerWeb == null || !homePageReady) return;
-		string readyJson = UpdateReady ? "true" : "false";
-		try { await viewerWeb.ExecuteScriptAsync($"updateMeta({BuildMetaJson()}, {readyJson});"); } catch { }
-	}
-
 	internal async Task CheckForUpdatesAsync(bool manual) {
 		if (isCheckingUpdate || isDownloadingUpdate) return;
 		isCheckingUpdate = true;
@@ -199,8 +185,8 @@ internal sealed partial class WebView {
 		}
 		// Paket yang sudah didownload tidak berlaku kalau versi tersedia berubah.
 		if (pendingUpdateVersion != null && !string.Equals(pendingUpdateVersion, appUpdate?.Version, StringComparison.Ordinal)) {
-			try { if (pendingUpdateMsi != null) File.Delete(pendingUpdateMsi); } catch { }
-			pendingUpdateMsi = null;
+			try { if (pendingUpdatePackagePath != null) File.Delete(pendingUpdatePackagePath); } catch { }
+			pendingUpdatePackagePath = null;
 			pendingUpdateVersion = null;
 		}
 		RefreshDocsUpdates();
@@ -246,7 +232,7 @@ internal sealed partial class WebView {
 #endif
 				ObserveScriptFault(PushMetaAsync());
 			});
-			string packagePath = await Task.Run(() => AppUpdateService.DownloadMsiAsync(appUpdate, progress, cts.Token));
+			string packagePath = await Task.Run(() => AppUpdateService.DownloadPackageAsync(appUpdate, progress, cts.Token));
 #if ANDROID
 			DownloadService.ShowResult("App update", $"v{appUpdate.Version} downloaded.");
 #endif
@@ -272,11 +258,10 @@ internal sealed partial class WebView {
 			if (auto) {
 				AppUpdateService.LaunchInstaller(packagePath, silent: auto, installDir: installDir, sameVersionInstalled: sameVersion);
 #if WINDOWS
-				PostWin32Message(handle, WmCloseMessage, IntPtr.Zero, IntPtr.Zero);
+				Native.PostMessage(handle, Native.WM_CLOSE, UIntPtr.Zero, IntPtr.Zero);
 #endif
-				// Android: installer sistem berjalan di atas app; tidak perlu menutup diri.
 			} else {
-				pendingUpdateMsi = packagePath;
+				pendingUpdatePackagePath = packagePath;
 				pendingUpdateVersion = appUpdate.Version;
 				await HomeToast("Update v" + appUpdate.Version + " downloaded. Click Restart to install.", false);
 			}
@@ -296,8 +281,8 @@ internal sealed partial class WebView {
 
 	/// <summary>Windows: MSI silent lalu nyalakan lagi exe. Android: cukup jalankan installer sistem.</summary>
 	void RestartAndInstallUpdate() {
-		if (pendingUpdateMsi == null || !File.Exists(pendingUpdateMsi)) {
-			pendingUpdateMsi = null;
+		if (pendingUpdatePackagePath == null || !File.Exists(pendingUpdatePackagePath)) {
+			pendingUpdatePackagePath = null;
 			pendingUpdateVersion = null;
 			ObserveScriptFault(HomeError("Update package is missing. Click Update to download it again."));
 			ObserveScriptFault(PushMetaAsync());
@@ -307,14 +292,14 @@ internal sealed partial class WebView {
 		string exePath = Environment.ProcessPath!;
 		var psi = new ProcessStartInfo {
 			FileName = "cmd.exe",
-			Arguments = "/c msiexec /i \"" + pendingUpdateMsi + "\" /qn /norestart & start \"\" \"" + exePath + "\"",
+			Arguments = "/c msiexec /i \"" + pendingUpdatePackagePath + "\" /qn /norestart & start \"\" \"" + exePath + "\"",
 			UseShellExecute = false,
 			CreateNoWindow = true
 		};
 		Process.Start(psi);
-		PostWin32Message(handle, WmCloseMessage, IntPtr.Zero, IntPtr.Zero);
+		Native.PostMessage(handle, Native.WM_CLOSE, UIntPtr.Zero, IntPtr.Zero);
 #elif ANDROID
-		Native.InstallApk(pendingUpdateMsi);
+		Native.InstallApk(pendingUpdatePackagePath);
 #endif
 	}
 }

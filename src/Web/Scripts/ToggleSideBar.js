@@ -88,6 +88,12 @@
 	handle.appendChild(btn);
 	document.body.appendChild(handle);
 
+	const ICON_COLLAPSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>';
+	const ICON_EXPAND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
+	window.setSidebarHandleCollapsed = function (collapsed) {
+		btn.innerHTML = collapsed ? ICON_EXPAND : ICON_COLLAPSE;
+	};
+
 	let themeMode = 'system';
 	const themeMq = window.matchMedia('(prefers-color-scheme: light)');
 	function applyTheme() {

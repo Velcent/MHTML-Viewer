@@ -57,21 +57,8 @@
 	<ItemGroup Condition="'$(TargetFramework)' == 'net11.0-windows' Or '$(TargetFramework)' == 'net11.0-android'">
 		<PackageReference Include="SharpCompress" Version="0.50.12" />
 		<EmbeddedResource Include="src\Resources\app.ico" />
-		<EmbeddedResource Include="src\Web\TitleBar.html" />
-		<EmbeddedResource Include="src\Web\SideBar.html" />
-		<EmbeddedResource Include="src\Web\Scripts\GetTitle.js" />
-		<EmbeddedResource Include="src\Web\Scripts\EpicSwitch.js" />
-		<EmbeddedResource Include="src\Web\Scripts\EpicCode.js" />
-		<EmbeddedResource Include="src\Web\Scripts\EpicBlueprint.js" />
-		<EmbeddedResource Include="src\Web\Scripts\EpicAccordion.js" />
-		<EmbeddedResource Include="src\Web\Scripts\EpicComparisonSlider.js" />
-		<EmbeddedResource Include="src\Web\Scripts\EpicSliderSequence.js" />
-		<EmbeddedResource Include="src\Web\Scripts\EpicLearnState.js" />
-		<EmbeddedResource Include="src\Web\Scripts\EpicLearnList.js" />
-		<EmbeddedResource Include="src\Web\Scripts\EpicLearnFilters.js" />
-		<EmbeddedResource Include="src\Web\Scripts\EpicFiltersToggle.js" />
-		<EmbeddedResource Include="src\Web\Scripts\ToggleSideBar.js" />
-		<EmbeddedResource Include="src\Web\HomePage.html" />
+		<EmbeddedResource Include="src\Web\**\*.html" />
+		<EmbeddedResource Include="src\Web\**\*.js" />
 		<TrimmerRootAssembly Include="SharpCompress" />
 	</ItemGroup>
 

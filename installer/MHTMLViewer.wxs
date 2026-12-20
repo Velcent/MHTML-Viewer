@@ -22,7 +22,7 @@
 		<SetProperty Id="INSTALLFOLDER" Value="[LEGACYINSTALLDIR]" After="AppSearch"
 		             Condition="NOT INSTALLFOLDER AND LEGACYINSTALLDIR" />
 
-		<Icon Id="AppIcon" SourceFile="..\Resources\app.ico" />
+		<Icon Id="AppIcon" SourceFile="..\src\Resources\app.ico" />
 		<Property Id="ARPPRODUCTICON" Value="AppIcon" />
 		<Property Id="ARPURLINFOABOUT" Value="https://github.com/Velcent/MHTML-Viewer" />
 		<Property Id="ARPNOREPAIR" Value="1" />

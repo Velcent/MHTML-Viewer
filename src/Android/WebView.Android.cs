@@ -15,8 +15,8 @@ internal sealed partial class WebView {
 
 	public View Create() {
 		root = new ShellLayout(this);
-		navWeb = CreateWebView("nav", 80);
-		viewerWeb = CreateWebView("viewer", 90);
+		navWeb = CreateWebView("nav", (int)(NavBaseZoom * 100));
+		viewerWeb = CreateWebView("viewer", (int)(ViewerBaseZoom * 100));
 		titleWeb = CreateWebView("title", 100);
 		root.AddView(navWeb, new FrameLayout.LayoutParams(0, 0));
 		root.AddView(viewerWeb, new FrameLayout.LayoutParams(0, 0));
@@ -133,7 +133,7 @@ internal sealed partial class WebView {
 					Stream media = archiveSource != null
 						? archiveSource.OpenRead(ToWorkspacePath(mediaFull))
 						: File.OpenRead(mediaFull);
-					return RespondWithStream(media, GetMime(mediaFull), request?.RequestHeaders); // <-- diubah
+					return RespondWithStream(media, MimeTypes.FromFileName(mediaFull), request?.RequestHeaders);
 				} catch { /* jatuh ke 404 di bawah */ }
 			}
 			return NotFoundResponse();
@@ -147,7 +147,7 @@ internal sealed partial class WebView {
 			try {
 				Stream? archiveStream = archiveSource!.OpenRead(payload.ArchivePath);
 				return archiveStream != null
-					? RespondWithStream(archiveStream, payload.ContentType, request?.RequestHeaders) // <-- diubah
+					? RespondWithStream(archiveStream, payload.ContentType, request?.RequestHeaders)
 					: NotFoundResponse();
 			} catch { return NotFoundResponse(); }
 		}
@@ -206,23 +206,17 @@ internal sealed partial class WebView {
 			Stream? data = null;
 			try {
 				data = archiveSource != null
-					? archiveSource.OpenRead(rel)                                   // mode archive (.7z)
-					: TryResolveWorkspacePath(rel, out string full) ? File.OpenRead(full) : null; // mode loose
+					? archiveSource.OpenRead(rel)
+					: TryResolveWorkspacePath(rel, out string full) ? File.OpenRead(full) : null;
 			} catch { data = null; }
 			if (data != null) return CreateAssetResponse(mime, data);
 		}
 		return NotFoundResponse(); // aset tak ada di capture: 404 lokal, jangan ke jaringan
 	}
 
-	internal static WebResourceResponse CreateAssetResponse(string mime, Stream data) {
-		// WebResourceResponse minta mimeType dan encoding terpisah; GetMime gabung ("text/css; charset=utf-8").
-		int sep = mime.IndexOf(';');
-		string type = sep > 0 ? mime[..sep].Trim() : mime;
-		string? encoding = type.StartsWith("text/", StringComparison.Ordinal)
-			|| type is "application/json" or "application/javascript" or "image/svg+xml"
-			? "utf-8"
-			: null;
-		return new WebResourceResponse(type, encoding, data);
+	internal static WebResourceResponse CreateAssetResponse(string contentType, Stream data) {
+		(string mime, string? encoding) = WebViewCompat.SplitContentType(contentType);
+		return new WebResourceResponse(mime, encoding, data);
 	}
 
 	internal static WebResourceResponse NotFoundResponse() {
@@ -285,6 +279,7 @@ internal sealed partial class WebView {
 	}
 
 	public void Dispose() {
+		shutdownCts.Cancel();
 		DownloadService.PauseRequested = null;
 		DownloadService.End();
 		foreach (var job in downloadJobs.Values) job.Cts?.Cancel();

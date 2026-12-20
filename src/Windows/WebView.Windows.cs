@@ -7,17 +7,12 @@ internal sealed partial class WebView {
 	const int InitialWidth = 1900;
 	const int InitialHeight = 1000;
 	const int ResizeBorder = 2;
-	const uint WmCloseMessage = 0x0010;
-
-	[DllImport("user32.dll", EntryPoint = "PostMessageW")]
-	static extern bool PostWin32Message(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
 	CoreWebView2Controller? navController, viewerController, titleController;
 	IntPtr handle;
 	IntPtr backgroundBrush, largeIcon, smallIcon;
 	bool canPersistWindowState;
+	bool zoomRestorePending;
 	Native.WndProcDelegate? wndProcDelegate;
-
 	public IntPtr Handle => handle;
 
 	public void Create() {
@@ -244,20 +239,17 @@ internal sealed partial class WebView {
 		if (payload.ArchivePath != null) { await ServeArchiveEntryAsync(e, payload.ArchivePath, payload.ContentType); return; }
 		RespondWithStream(e, payload.Data!, payload.ContentType);
 	}
-
 	void RespondNotFound(CoreWebView2WebResourceRequestedEventArgs e) {
 		e.Response = viewerWeb!.Environment.CreateWebResourceResponse(
 			new MemoryStream(Array.Empty<byte>()), 404, "Not Found", "Content-Type: text/plain");
 	}
-
 	async Task ServeArchiveEntryAsync(CoreWebView2WebResourceRequestedEventArgs e, string relativePath, string contentType) {
 		CoreWebView2Deferral deferral = e.GetDeferral();
 		try {
 			Stream stream = await Task.Run(() => archiveSource!.OpenRead(relativePath));
 			RespondWithStream(e, stream, contentType);
 		} catch {
-			e.Response = viewerWeb!.Environment.CreateWebResourceResponse(
-				new MemoryStream(Array.Empty<byte>(), writable: false), 404, "Not Found", "Content-Type: text/plain");
+			RespondNotFound(e);
 		} finally {
 			deferral.Complete();
 		}
@@ -280,6 +272,7 @@ internal sealed partial class WebView {
 	}
 
 	public void Dispose() {
+		shutdownCts.Cancel();
 		foreach (var job in downloadJobs.Values) job.Cts?.Cancel();
 		appUpdateCts?.Cancel();
 		viewerController?.Close();

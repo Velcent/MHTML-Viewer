@@ -15,6 +15,8 @@ using SharpCompress.Compressors.LZMA;
 /// is serialized because the shared 7z decoder state is not thread-safe.
 /// </summary>
 internal sealed class SevenZipDataSource : IDisposable {
+	/// <summary>Password arsip AES; null = arsip tanpa enkripsi.</summary>
+	public static readonly string? Password = null;
 	const long MaxMemoryEntryBytes = 16 * 1024 * 1024;
 	const long MaxLruEntryBytes = 2 * 1024 * 1024;
 	const long MaxLruTotalBytes = 64 * 1024 * 1024;
@@ -84,7 +86,7 @@ internal sealed class SevenZipDataSource : IDisposable {
 		IArchive? archive = null;
 		try {
 			var options = new ReaderOptions {
-				Password = string.IsNullOrEmpty(ArchiveKey.Password) ? null : ArchiveKey.Password,
+				Password = string.IsNullOrEmpty(Password) ? null : Password,
 				LookForHeader = true,
 			};
 			archive = SevenZipArchive.OpenArchive(volumes, options);
