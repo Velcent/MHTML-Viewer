@@ -16,7 +16,7 @@ internal static class MhtmlDocumentLoader {
 		string? headScript = null
 	) {
 		using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
-		return Load(fs, offlineAssets, documentResourceHost, rootRelativePrefix);
+		return Load(fs, offlineAssets, documentResourceHost, rootRelativePrefix, headScript);
 	}
 
 	/// <summary>

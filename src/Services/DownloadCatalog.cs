@@ -17,6 +17,7 @@ internal static class DownloadCatalog {
 			new("PCGEx-Docs-*", "PCGEx-Docs", "PCGEx Toolkit", "UE-Docs"),
 			new("Verse-Docs-*", "Verse-Docs", "Verse Language", "UE-Docs"),
 		new("Unity-Docs-*", "Unity-Docs", "Unity Engine"),
+			new("uNode-Docs-*", "uNode-Docs", "uNode Visual Scripting", "Unity-Docs"),
 			new("Alchemy-Docs-*", "Alchemy-Docs", "Alchemy Inspector", "Unity-Docs"),
 			new("LitMotion-Docs-*", "LitMotion-Docs", "LitMotion Tween Library", "Unity-Docs"),
 			new("LilToon-Docs-*", "LilToon-Docs", "LilToon Shaders", "Unity-Docs"),
