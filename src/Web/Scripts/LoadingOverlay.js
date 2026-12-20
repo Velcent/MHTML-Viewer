@@ -13,24 +13,32 @@
 	var style = document.createElement('style');
 	style.textContent = [
 		'#__mhtmlLoadingOverlay{',
-		'--cl-bg:#141417;--cl-text:#9aa0aa;--cl-ring:#2e3138;--cl-accent:#4f8cc9;',
+		'--cl-box:rgba(26,27,33,.66);--cl-text:#aeb4bf;',
+		'--cl-ring:rgba(255,255,255,.16);--cl-accent:#4f8cc9;--cl-shadow:0 6px 24px rgba(0,0,0,.25);',
 		'position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483647;',
-		'display:flex;flex-direction:column;align-items:center;justify-content:center;',
-		'background:var(--cl-bg);color:var(--cl-text);',
+		'display:flex;align-items:center;justify-content:center;',
+		'background:transparent;',
+		'-webkit-backdrop-filter:blur(1px);backdrop-filter:blur(1px);',
 		'font:13px/1.4 "Segoe UI",system-ui,sans-serif;',
-		'cursor:progress;user-select:none;-webkit-user-select:none;touch-action:none;}',
+		'cursor:progress;user-select:none;-webkit-user-select:none;touch-action:none;',
+		'animation:__mhtmlLoadingFade .18s ease-out;}',
 		'#__mhtmlLoadingOverlay[data-theme="light"]{',
-		'--cl-bg:#f4f6f9;--cl-text:#5a6472;--cl-ring:#dde3ea;--cl-accent:#3b82c4;}',
+		'--cl-box:rgba(255,255,255,.72);--cl-text:#5a6472;',
+		'--cl-ring:rgba(20,30,45,.14);--cl-accent:#3b82c4;--cl-shadow:0 6px 24px rgba(30,34,42,.14);}',
+		'#__mhtmlLoadingOverlay .cl-box{display:flex;flex-direction:column;align-items:center;',
+		'padding:18px 24px;border-radius:12px;background:var(--cl-box);color:var(--cl-text);',
+		'box-shadow:var(--cl-shadow);}',
 		'#__mhtmlLoadingOverlay .cl-spinner{width:34px;height:34px;margin-bottom:14px;',
 		'border-radius:50%;border:3px solid var(--cl-ring);border-top-color:var(--cl-accent);',
 		'animation:__mhtmlLoadingSpin .8s linear infinite;}',
-		'@keyframes __mhtmlLoadingSpin{to{transform:rotate(360deg)}}'
+		'@keyframes __mhtmlLoadingSpin{to{transform:rotate(360deg)}}',
+		'@keyframes __mhtmlLoadingFade{from{opacity:0}}'
 	].join('');
 	(document.head || document.documentElement).appendChild(style);
 
 	var overlay = document.createElement('div');
 	overlay.id = '__mhtmlLoadingOverlay';
-	overlay.innerHTML = '<div class="cl-spinner"></div><div>Loading\u2026</div>';
+	overlay.innerHTML = '<div class="cl-box"><div class="cl-spinner"></div><div>Loading\u2026</div></div>';
 
 	var active = false;
 	var savedOverflow = '';
