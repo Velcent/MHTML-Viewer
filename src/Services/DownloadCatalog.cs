@@ -16,6 +16,7 @@ internal static class DownloadCatalog {
 			new("NinjaGAS-Docs-*", "NinjaGAS-Docs", "NinjaGAS Plugin", "UE-Docs"),
 			new("PCGEx-Docs-*", "PCGEx-Docs", "PCGEx Toolkit", "UE-Docs"),
 			new("Verse-Docs-*", "Verse-Docs", "Verse Language", "UE-Docs"),
+		new("UELearn-Docs-*", "UELearn-Docs", "Unreal Engine Learning"),
 		new("Unity-Docs-*", "Unity-Docs", "Unity Engine"),
 			new("uNode-Docs-*", "uNode-Docs", "uNode Visual Scripting", "Unity-Docs"),
 			new("Alchemy-Docs-*", "Alchemy-Docs", "Alchemy Inspector", "Unity-Docs"),
