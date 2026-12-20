@@ -213,13 +213,17 @@ internal sealed partial class WebView {
 		if (Uri.TryCreate(url, UriKind.Absolute, out var u) &&
 			u.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase)) {
 			isVirtualHost = true;
-			// Root dokumen & cid: tetap lewat pipeline lama; sisanya sajikan dari workspace/archive.
 			if (!IsCurrentRootUrl(url) && !u.AbsolutePath.StartsWith("/cid/", StringComparison.OrdinalIgnoreCase)) {
+				// 1) part capture / workspace ter-anchor, 2) baru tebak ancestor (aset runtime Astro dkk), 3) 404.
+				if (TryResolveResource(url, out var partPayload)) {
+					if (partPayload.ArchivePath != null) { await ServeArchiveEntryAsync(e, partPayload.ArchivePath, partPayload.ContentType); return; }
+					RespondWithStream(e, partPayload.Data!, partPayload.ContentType); return;
+				}
 				if (TryResolveWorkspaceAssetUrl(url, out string rel, out string mime)) {
 					if (archiveSource != null) { await ServeArchiveEntryAsync(e, rel, mime); return; }
 					if (TryResolveWorkspacePath(rel, out string full)) { RespondWithStream(e, File.OpenRead(full), mime); return; }
 				}
-				RespondNotFound(e); // jangan pernah lepas ke jaringan (ERR_NAME_NOT_RESOLVED)
+				RespondNotFound(e); // jangan pernah lepas ke jaringan
 				return;
 			}
 		}

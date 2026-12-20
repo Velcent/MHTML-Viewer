@@ -53,3 +53,10 @@ internal sealed record NavigationEntry(string FilePath, string Fragment, string 
 		return new NavigationEntry(string.Empty, string.Empty, url);
 	}
 }
+internal sealed record LoadedDocument(
+	string Html,
+	byte[] HtmlBytes,
+	Dictionary<string, ResourceEntry> ResourcesByUrl,
+	Dictionary<string, ResourceEntry> ResourcesByCid,
+	Dictionary<string, ResourceEntry>? ResourcesBySitePath = null
+);

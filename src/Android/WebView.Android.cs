@@ -191,6 +191,17 @@ internal sealed partial class WebView {
 		if (IsCurrentRootUrl(url)) return null; // root HTML tetap lewat currentDocument
 		if (uri.AbsolutePath.StartsWith("/cid/", StringComparison.OrdinalIgnoreCase)) return null; // part MHTML tetap lewat tabel cid
 
+		if (TryResolveResource(url, out var payload)) {
+			if (payload.ArchivePath != null) {
+				try {
+					Stream? s = archiveSource!.OpenRead(payload.ArchivePath);
+					if (s != null) return CreateAssetResponse(payload.ContentType, s);
+				} catch { }
+				return NotFoundResponse();
+			}
+			return payload.Data != null ? CreateAssetResponse(payload.ContentType, payload.Data) : NotFoundResponse();
+		}
+	
 		if (TryResolveWorkspaceAssetUrl(url, out string rel, out string mime)) {
 			Stream? data = null;
 			try {

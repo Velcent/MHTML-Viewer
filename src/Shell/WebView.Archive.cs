@@ -73,31 +73,6 @@ internal sealed partial class WebView {
 	string? ReadSnapshotPrefix(string file, Dictionary<string, string> archivePrefixes) =>
 		archivePrefixes.TryGetValue(ToWorkspacePath(file), out string? prefix) ? prefix : null;
 
-	bool TryResolveSiblingPath(string url, out string file, out string fragment) {
-		file = string.Empty;
-		fragment = string.Empty;
-		if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
-		if (!uri.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase)) return false;
-		const string prefix = "/document/";
-		string path = uri.AbsolutePath;
-		if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
-		int slash = path.IndexOf('/', prefix.Length);
-		if (slash < 0) return false;
-		string rest = Uri.UnescapeDataString(path[(slash + 1)..]);
-		if (rest.Length == 0 || rest.Equals("index.html", StringComparison.OrdinalIgnoreCase)) return false;
-		fragment = uri.Fragment.Length > 1 ? uri.Fragment[1..] : string.Empty;
-		string dir = string.Empty;
-		if (currentFilePath.Length > 0) {
-			dir = (Path.GetDirectoryName(currentFilePath.Replace('/', Path.DirectorySeparatorChar)) ?? string.Empty)
-				.Replace(Path.DirectorySeparatorChar, '/');
-		}
-		string candidate = dir.Length > 0 ? dir + "/" + rest : rest;
-		if (!TryResolveWorkspacePath(candidate, out string fullPath)) return false;
-		if (!WorkspaceFileExists(fullPath)) return false;
-		file = ToWorkspacePath(fullPath);
-		return true;
-	}
-
 	// ===== Resolver netral: dipakai event WebView2 (Windows) & InterceptRequest (Android) =====
 
 	public bool TryResolveResource(string url, out ResourcePayload payload) {
@@ -160,22 +135,50 @@ internal sealed partial class WebView {
 		resource = default!;
 		int fragmentIndex = requestUrl.IndexOf('#');
 		if (fragmentIndex >= 0) requestUrl = requestUrl[..fragmentIndex];
-		if (Uri.TryCreate(requestUrl, UriKind.Absolute, out var uri) &&
-			uri.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase) &&
-			uri.AbsolutePath.StartsWith("/document/", StringComparison.OrdinalIgnoreCase)) {
-			if (TryResolveSiblingPath(requestUrl, out string siblingFile, out _)) {
-				resource = new ResourceEntry(GetMime(siblingFile), null, siblingFile);
+		if (!Uri.TryCreate(requestUrl, UriKind.Absolute, out var uri)) return false;
+
+		if (!uri.Host.Equals(DocumentResourceHost, StringComparison.OrdinalIgnoreCase))
+			return document.ResourcesByUrl.TryGetValue(requestUrl, out resource!);
+
+		string path = Uri.UnescapeDataString(uri.AbsolutePath);
+		string query = Uri.UnescapeDataString(uri.Query);
+
+		if (path.StartsWith("/cid/", StringComparison.OrdinalIgnoreCase))
+			return document.ResourcesByCid.TryGetValue(path["/cid/".Length..], out resource!);
+
+		if (path.StartsWith("/document/", StringComparison.OrdinalIgnoreCase)) {
+			if (IsCurrentRootUrl(requestUrl)) {
+				resource = new ResourceEntry("text/html; charset=utf-8", document.HtmlBytes, null);
 				return true;
 			}
-			resource = new ResourceEntry("text/html; charset=utf-8", document.HtmlBytes, null);
+			if (!TryGetDocumentVirtualPath(requestUrl, out string rel)) return false;
+			if (TryResolveWorkspacePath(rel, out string full) && WorkspaceFileExists(full) && !IsDocumentFile(full)) {
+				resource = new ResourceEntry(GetMime(full), null, ToWorkspacePath(full));
+				return true;
+			}
+			string siteKey = "/" + SitePathFromWorkspaceRel(rel) + query;
+			return document.ResourcesBySitePath != null &&
+				document.ResourcesBySitePath.TryGetValue(siteKey, out resource!);
+		}
+
+		if (document.ResourcesBySitePath != null &&
+			document.ResourcesBySitePath.TryGetValue(path + query, out resource!))
+			return true;
+
+		string docRoot = GetDocumentRootFolder(currentFilePath);
+		string anchored = (docRoot.Length > 0 ? docRoot + "/" : "") + path.TrimStart('/');
+		if (TryResolveWorkspacePath(anchored, out string wsFull) && WorkspaceFileExists(wsFull) && !IsDocumentFile(wsFull)) {
+			resource = new ResourceEntry(GetMime(wsFull), null, ToWorkspacePath(wsFull));
 			return true;
 		}
-		string cidPrefix = $"https://{DocumentResourceHost}/cid/";
-		if (requestUrl.StartsWith(cidPrefix, StringComparison.OrdinalIgnoreCase)) {
-			string cid = Uri.UnescapeDataString(requestUrl[cidPrefix.Length..]);
-			return document.ResourcesByCid.TryGetValue(cid, out resource!);
-		}
-		return document.ResourcesByUrl.TryGetValue(requestUrl, out resource!);
+		return false;
+	}
+
+	string SitePathFromWorkspaceRel(string rel) {
+		string root = GetDocumentRootFolder(currentFilePath);
+		return root.Length > 0 && rel.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase)
+			? rel[(root.Length + 1)..]
+			: rel;
 	}
 
 	LoadedDocument LoadDocument(string file) {

@@ -44,6 +44,7 @@ internal static class MhtmlDocumentLoader {
 
 		var resourcesByUrl = new Dictionary<string, ResourceEntry>(StringComparer.Ordinal);
 		var resourcesByCid = new Dictionary<string, ResourceEntry>(StringComparer.OrdinalIgnoreCase);
+		var resourcesBySitePath = new Dictionary<string, ResourceEntry>(StringComparer.OrdinalIgnoreCase);
 		string? rootHtml = null;
 
 		// Segment 0 is the preamble; actual MIME parts start after the first boundary marker.
@@ -89,14 +90,24 @@ internal static class MhtmlDocumentLoader {
 					resourcesByCid[cid] = resource;
 				}
 			}
+
+			if (resource != null && !string.IsNullOrWhiteSpace(part.ContentLocation) &&
+				Uri.TryCreate(part.ContentLocation.Trim(), UriKind.Absolute, out var locUri) &&
+				(locUri.Scheme == Uri.UriSchemeHttp || locUri.Scheme == Uri.UriSchemeHttps)) {
+				string key = SitePathKey(locUri);
+				if (!resourcesBySitePath.ContainsKey(key)) resourcesBySitePath[key] = resource;
+			}
 		}
 
 		if (string.IsNullOrWhiteSpace(rootHtml)) {
 			throw new InvalidOperationException("Invalid MHTML: root HTML part not found.");
 		}
 
-		return new LoadedDocument(rootHtml, Encoding.UTF8.GetBytes(rootHtml), resourcesByUrl, resourcesByCid);
+		return new LoadedDocument(rootHtml, Encoding.UTF8.GetBytes(rootHtml), resourcesByUrl, resourcesByCid, resourcesBySitePath);
 	}
+
+	public static string SitePathKey(Uri uri) =>
+		Uri.UnescapeDataString(uri.AbsolutePath) + Uri.UnescapeDataString(uri.Query);
 
 	static string RewriteCidUrls(string html, string documentResourceHost) {
 		// WebView2 cannot load cid: directly, so expose those resources through https://mhtml.local/cid/.

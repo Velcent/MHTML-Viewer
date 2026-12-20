@@ -893,7 +893,7 @@ internal sealed partial class WebView : IDisposable {
 			byte[] bytes = await Task.Run(() => archiveSource != null ? archiveSource!.ReadAllBytes(file) : File.ReadAllBytes(fullPath));
 			string html = MhtmlDocumentLoader.RewriteRootRelativeLinks(
 				System.Text.Encoding.UTF8.GetString(bytes), BuildDocumentRootPrefix(file));
-			html = MhtmlDocumentLoader.InjectHeadScript(html, BuildSitePathScript(file));
+			html = MhtmlDocumentLoader.InjectHeadScript(html, BuildSitePathScript(file) + (html.Contains("docfx:navrel", StringComparison.OrdinalIgnoreCase) ? DocfxCompatScript : ""));
 			bytes = System.Text.Encoding.UTF8.GetBytes(html);
 			currentDocument = new LoadedDocument(string.Empty, bytes,
 				new Dictionary<string, ResourceEntry>(StringComparer.Ordinal),
@@ -992,6 +992,24 @@ internal sealed partial class WebView : IDisposable {
 		string rel = path.TrimStart('/');
 		if (rel.Length == 0) return false;
 		fragment = uri.Fragment.Length > 1 ? uri.Fragment[1..] : string.Empty;
+		// Anchor root situs + varian ekstensi capture (.html -> .mhtml/.mht)
+		string docRoot = GetDocumentRootFolder(currentFilePath);
+		string anchored = (docRoot.Length > 0 ? docRoot + "/" : "") + rel;
+		foreach (string candidate in DocumentPathVariants(anchored)) {
+			if (TryResolveDocumentPath(candidate, out file, out string f0)) {
+				if (fragment.Length == 0) fragment = f0;
+				return IsDocumentFile(file);
+			}
+		}
+		// Index Content-Location dicocokkan per path situs (URL virtual != URL asli)
+		foreach (var kv in contentLocationMap) {
+			if (Uri.TryCreate(kv.Key, UriKind.Absolute, out var orig) &&
+				string.Equals(Uri.UnescapeDataString(orig.AbsolutePath), path, StringComparison.OrdinalIgnoreCase) &&
+				TryResolveDocumentPath(kv.Value, out file, out string f1)) {
+				if (fragment.Length == 0) fragment = f1;
+				return IsDocumentFile(file);
+			}
+		}
 		foreach (string prefix in DocumentDirAncestors()) {
 			string candidate = prefix.Length > 0 ? prefix + "/" + rel : rel;
 			if (TryResolveDocumentPath(candidate, out file, out string f)) {
@@ -1000,6 +1018,34 @@ internal sealed partial class WebView : IDisposable {
 			}
 		}
 		return false;
+	}
+	static IEnumerable<string> DocumentPathVariants(string rel) {
+		yield return rel;
+		if (rel.EndsWith(".html", StringComparison.OrdinalIgnoreCase)) {
+			yield return rel[..^5] + ".mhtml";
+			yield return rel[..^5] + ".mht";
+		}
+	}
+	const string DocfxCompatScript = """
+		document.addEventListener('DOMContentLoaded', function () {
+			var navbar = document.getElementById('navbar');
+			if (navbar) {
+				navbar.querySelectorAll(':scope > ul').forEach(function (ul) { ul.remove(); });
+				navbar.querySelectorAll('li.open').forEach(function (li) { li.classList.remove('open'); });
+			}
+			var sidetoc = document.getElementById('sidetoc');
+			if (sidetoc) sidetoc.innerHTML = '';
+			document.querySelectorAll('.collapse.in').forEach(function (el) {
+				el.classList.remove('in');
+				el.style.height = '';
+			});
+		});
+		""";
+
+	static LoadedDocument ApplyDocfxCompat(LoadedDocument doc) {
+		if (!doc.Html.Contains("docfx:navrel", StringComparison.OrdinalIgnoreCase)) return doc;
+		string html = MhtmlDocumentLoader.InjectHeadScript(doc.Html, DocfxCompatScript);
+		return doc with { Html = html, HtmlBytes = System.Text.Encoding.UTF8.GetBytes(html) };
 	}
 	IEnumerable<string> DocumentDirAncestors() {
 		string dir = ToWorkspacePath(currentFilePath);
