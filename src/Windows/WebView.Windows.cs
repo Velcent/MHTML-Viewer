@@ -137,7 +137,16 @@ internal sealed partial class WebView {
 			if (init != null) _ = init();
 		};
 		viewerWeb.WebMessageReceived += (_, e) => ViewerWebMessageReceived(e.WebMessageAsJson);
-		viewerWeb.NavigationStarting += (_, e) => e.Cancel = ShouldOverrideUrl(e.Uri, isMainFrame: true);
+		viewerWeb.NavigationStarting += (_, e) => {
+			bool cancel = ShouldOverrideUrl(e.Uri, isMainFrame: true);
+			e.Cancel = cancel;
+			if (cancel) {
+				zoomRestorePending = true;
+			} else if (zoomRestorePending) {
+				zoomRestorePending = false;
+				if (viewerController != null) viewerController.ZoomFactor = ViewerBaseZoom * CurrentZoom;
+			}
+		};
 		viewerWeb.FrameNavigationStarting += ViewerFrameNavigationStarting;
 		viewerWeb.NavigationCompleted += (_, _) => _ = ViewerNavigationCompleted(viewerWeb?.Source ?? "");
 		viewerWeb.NewWindowRequested += ViewerNewWindowRequested;

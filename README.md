@@ -30,7 +30,7 @@ A simple mhtml viewer for offline documentation.
 - Windows
 ```powershell
 dotnet publish -c Release -f net11.0-windows -r win-x64 -o publish\win-x64
-dotnet build src\Installer\MHTMLViewer.wixproj -c Release -o publish\win-x64 -p:ProductVersion=2.26.12191
+dotnet build src\Installer\MHTMLViewer.wixproj -c Release -o publish\win-x64 -p:ProductVersion=2.26.12200
 ```
 - Android
 ```powershell

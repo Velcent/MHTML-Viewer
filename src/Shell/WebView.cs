@@ -488,6 +488,12 @@ internal sealed partial class WebView : IDisposable {
 					await OpenDocument(path, fragment);
 					break;
 				}
+				case "OpenViewerLink": {
+					string url = msg.GetProperty("url").GetString() ?? "";
+					if (string.IsNullOrWhiteSpace(url)) break;
+					if (!OpenLinkByUri(url)) viewerWeb!.Navigate(url);
+					break;
+				}
 				default:
 					try { await HandleHomeMessageAsync(type, msg); }
 					catch (Exception ex) { await HomeError(ex.Message); }
@@ -878,6 +884,49 @@ internal sealed partial class WebView : IDisposable {
 		await OpenMhtml(file, fragment, addHistory);
 	}
 
+#if WINDOWS
+	bool zoomRestorePending;
+#endif
+	const string ViewerLinkInterceptScript = """
+		(function () {
+			if (window.__mhtmlLinkIntercept) return;
+			window.__mhtmlLinkIntercept = true;
+			document.addEventListener('click', function (e) {
+				if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
+				var t = e.target;
+				var a = t && t.closest ? t.closest('a[href]') : null;
+				if (!a) return;
+				if (a.hasAttribute('download') || a.hasAttribute('data-toggle') || a.hasAttribute('data-tab') || a.getAttribute('role') === 'tab') return;
+				var target = a.getAttribute('target');
+				if (target && target !== '_self') return;
+				var raw = a.getAttribute('href') || '';
+				if (!raw || raw.charAt(0) === '#' || /^(javascript|mailto|tel|data|blob|app):/i.test(raw)) return;
+				var url;
+				try { url = new URL(raw, location.href); } catch (err) { return; }
+				if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+				// Anchor dalam dokumen yang sama: biarkan native (scroll halus, tanpa reload).
+				if (url.origin === location.origin && url.pathname === location.pathname && url.search === location.search) return;
+				if (!window.chrome || !window.chrome.webview || !window.chrome.webview.postMessage) return;
+				e.preventDefault();
+				window.chrome.webview.postMessage({ type: 'OpenViewerLink', url: url.href });
+			}, true);
+		})();
+		""";
+	LoadedDocument LoadDocument(string file) {
+		if (!TryResolveWorkspacePath(file, out string fullPath))
+			throw new InvalidOperationException($"Document path is outside the workspace: {file}");
+		string rootPrefix = BuildDocumentRootPrefix(file);
+		string headScript = BuildSitePathScript(file) + ViewerLinkInterceptScript;
+		LoadedDocument doc;
+		if (archiveSource != null) {
+			using var stream = new MemoryStream(archiveSource.ReadAllBytes(file), writable: false);
+			doc = MhtmlDocumentLoader.Load(stream, offlineAssets, DocumentResourceHost, rootPrefix, headScript);
+		} else {
+			doc = MhtmlDocumentLoader.Load(fullPath, offlineAssets, DocumentResourceHost, rootPrefix, headScript);
+		}
+		return ApplyDocfxCompat(doc);
+	}
+
 	async Task OpenHtml(string file, string fragment, bool addHistory = true, bool navigate = true) {
 		if (!TryResolveWorkspacePath(file, out string fullPath)) return;
 		file = ToWorkspacePath(fullPath);
@@ -893,7 +942,9 @@ internal sealed partial class WebView : IDisposable {
 			byte[] bytes = await Task.Run(() => archiveSource != null ? archiveSource!.ReadAllBytes(file) : File.ReadAllBytes(fullPath));
 			string html = MhtmlDocumentLoader.RewriteRootRelativeLinks(
 				System.Text.Encoding.UTF8.GetString(bytes), BuildDocumentRootPrefix(file));
-			html = MhtmlDocumentLoader.InjectHeadScript(html, BuildSitePathScript(file) + (html.Contains("docfx:navrel", StringComparison.OrdinalIgnoreCase) ? DocfxCompatScript : ""));
+			html = MhtmlDocumentLoader.InjectHeadScript(html,
+				BuildSitePathScript(file) + ViewerLinkInterceptScript +
+				(html.Contains("docfx:navrel", StringComparison.OrdinalIgnoreCase) ? DocfxCompatScript : ""));
 			bytes = System.Text.Encoding.UTF8.GetBytes(html);
 			currentDocument = new LoadedDocument(string.Empty, bytes,
 				new Dictionary<string, ResourceEntry>(StringComparer.Ordinal),
