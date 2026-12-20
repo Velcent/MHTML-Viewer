@@ -30,6 +30,7 @@ internal sealed partial class WebView : IDisposable {
 	const string DocfxCompatRes = "DocfxCompat.js";
 	const string NavigateToFragmentRes = "NavigateToFragment.js";
 	const string RootRelativeLinksRes = "RootRelativeLinks.js";
+	const string LoadingOverlayRes = "LoadingOverlay.js";
 	const string DocumentResourceHost = "mhtml.local";
 	const string LocalMediaHost = "media.local";
 	static readonly string[] FallbackLinkPrefixes = {
@@ -289,6 +290,20 @@ internal sealed partial class WebView : IDisposable {
 		return ToWorkspacePath(sidecar);
 	}
 
+	// ===== Loading overlay konten viewer =====
+
+	string LoadingOverlayScript =>
+		$"window.__mhtmlLoadingTheme = {ThemeJson};\n" + EmbeddedResourceLoader.LoadText(LoadingOverlayRes);
+
+	async Task BeginContentLoadingAsync() {
+		isLoading = true;
+		ObserveScriptFault(ExecuteScriptSafeAsync(navWeb, "showLoading()"));
+		await ExecuteScriptSafeAsync(viewerWeb, LoadingOverlayScript);
+	}
+
+	Task HideContentLoading() => ExecuteScriptSafeAsync(viewerWeb,
+		"if (typeof __mhtmlHideContentLoading === 'function') __mhtmlHideContentLoading();");
+
 	// ===== Sidebar toggle + animasi =====
 
 	async Task ToggleSidebar() {
@@ -435,8 +450,6 @@ internal sealed partial class WebView : IDisposable {
 					string path = msg.GetProperty("path").GetString() ?? "";
 					string fragment = msg.TryGetProperty("fragment", out JsonElement f) ? f.GetString() ?? "" : "";
 					if (string.IsNullOrWhiteSpace(path)) break;
-					isLoading = true;
-					if (navWeb != null) await navWeb.ExecuteScriptAsync("showLoading()");
 					await OpenDocument(path, fragment);
 					break;
 				}
@@ -592,8 +605,7 @@ internal sealed partial class WebView : IDisposable {
 			return true;
 		}
 		if (!url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) {
-			isLoading = true;
-			ObserveScriptFault(navWeb!.ExecuteScriptAsync("showLoading()"));
+			ObserveScriptFault(BeginContentLoadingAsync());
 	#if WINDOWS
 			return false;
 	#elif ANDROID
@@ -615,7 +627,6 @@ internal sealed partial class WebView : IDisposable {
 				string title = Path.GetFileName(new Uri(url).LocalPath);
 				await SetTitle(title, false);
 				await HideTitleLoading();
-				isLoading = false;
 				return;
 			}
 			if (string.IsNullOrEmpty(currentFilePath)) return;
@@ -630,9 +641,12 @@ internal sealed partial class WebView : IDisposable {
 				await NavigateToFragment(fragment);
 			}
 			await HideTitleLoading();
-			isLoading = false;
 			if (!isTitleInit) { isTitleInit = true; await UpdateJsTitle(false); }
 		} catch { }
+		finally {
+			isLoading = false;
+			await HideContentLoading();
+		}
 	}
 
 	async Task<bool> TryNavigateCurrentDocumentFragment(string file, string fragment, bool addHistory = true) {
@@ -661,6 +675,7 @@ internal sealed partial class WebView : IDisposable {
 			return;
 		}
 		if (addHistory) AddHistory(NavigationEntry.Media(url));
+		await BeginContentLoadingAsync();
 		viewerWeb!.Navigate(url);
 	}
 	bool TryResolveLocalMediaPath(string url, out string file) {
@@ -783,7 +798,7 @@ internal sealed partial class WebView : IDisposable {
 		if (!TryResolveWorkspacePath(file, out string fullPath))
 			throw new InvalidOperationException($"Document path is outside the workspace: {file}");
 		string rootPrefix = BuildDocumentRootPrefix(file);
-		string headScript = BuildSitePathScript(file) + EmbeddedResourceLoader.LoadText(LinkInterceptRes);
+		string headScript = BuildSitePathScript(file) + LoadingOverlayScript + EmbeddedResourceLoader.LoadText(LinkInterceptRes);
 		LoadedDocument doc;
 		if (archiveSource != null) {
 			using var stream = new MemoryStream(archiveSource.ReadAllBytes(file), writable: false);
@@ -797,6 +812,7 @@ internal sealed partial class WebView : IDisposable {
 	async Task OpenHtml(string file, string fragment, bool addHistory = true) {
 		if (!TryResolveWorkspacePath(file, out string fullPath)) return;
 		file = ToWorkspacePath(fullPath);
+		await BeginContentLoadingAsync();
 		currentFilePath = file;
 		pendingFragment = fragment;
 		currentDocument = null;
@@ -809,7 +825,7 @@ internal sealed partial class WebView : IDisposable {
 			string html = MhtmlDocumentLoader.RewriteRootRelativeLinks(
 				System.Text.Encoding.UTF8.GetString(bytes), BuildDocumentRootPrefix(file));
 			html = MhtmlDocumentLoader.InjectHeadScript(html,
-				BuildSitePathScript(file) + EmbeddedResourceLoader.LoadText(LinkInterceptRes) +
+				BuildSitePathScript(file) + LoadingOverlayScript + EmbeddedResourceLoader.LoadText(LinkInterceptRes) +
 				(html.Contains("docfx:navrel", StringComparison.OrdinalIgnoreCase) ? EmbeddedResourceLoader.LoadText(DocfxCompatRes) : ""));
 			bytes = System.Text.Encoding.UTF8.GetBytes(html);
 			currentDocument = new LoadedDocument(string.Empty, bytes,
@@ -823,6 +839,7 @@ internal sealed partial class WebView : IDisposable {
 
 	async Task OpenMhtml(string file, string fragment, bool addHistory = true) {
 		file = ToWorkspacePath(file);
+		await BeginContentLoadingAsync();
 		currentFilePath = file;
 		pendingFragment = fragment;
 		try {
@@ -1014,6 +1031,9 @@ internal sealed partial class WebView : IDisposable {
 	}
 
 	async Task ShowError(string message) {
+		isLoading = false;
+		ObserveScriptFault(ExecuteScriptSafeAsync(navWeb, "hideLoading()"));
+		await HideContentLoading();
 		if (isHomeVisible) { await HomeError(message); return; }
 		string json = JsonSerializer.Serialize(message, AppJsonContext.Default.String);
 		if (navWeb != null) await ExecuteScriptSafeAsync(navWeb, $"showError({json});");
